@@ -101,7 +101,7 @@ sequenceDiagram
 ```
 
 ### Lösung in FastAPI:
-Wir binden FastAPIs `CORSMiddleware` ein und erlauben alle Origins (`allow_origins=["*"]`) oder spezifische `chrome-extension://`-Schemata, damit Anfragen der Erweiterung vom Browser nicht blockiert werden:
+Wir binden FastAPIs `CORSMiddleware` ein und erlauben alle Origins (`allow_origins=["*"]`) mit Credentials (`allow_credentials=True`):
 
 ```python
 from fastapi.middleware.cors import CORSMiddleware
@@ -114,3 +114,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 ```
+
+> [!NOTE]
+> **Wichtiges CORS-Detail bei `allow_credentials=True`:**
+> Laut W3C-Sicherheitsstandard darf ein Server niemals `Access-Control-Allow-Origin: *` zusammen mit `Access-Control-Allow-Credentials: true` senden. FastAPI/Starlette löst dies intelligent: Wenn `allow_origins=["*"]` gesetzt ist, spiegelt die Middleware den genauen Wert des eingehenden `Origin`-Headers (z. B. `chrome-extension://...`) dynamisch in `Access-Control-Allow-Origin` wider und setzt `Access-Control-Allow-Credentials: true`. Dadurch akzeptiert der Browser die Antwort auch mit Credentials.
