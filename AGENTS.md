@@ -7,6 +7,7 @@ Wir entwickeln **Chromaflow**, eine universelle Chromium-Erweiterung (Manifest V
 Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte verstehe**.
 - **Erklären vor dem Coden:** Bevor du Dateien anlegst oder änderst, erkläre mir kurz und präzise, **was** du tust und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
 - **Keine unkommentierten Code-Dumps:** Teile komplexe Features in kleine, nachvollziehbare Schritte auf.
+- **Konzept-Dokumentation (Wissensspeicher):** Jedes neue theoretische, architektonische oder mathematische Konzept wird zusätzlich in einer dedizierten Markdown-Datei im Ordner `docs/concepts/` (z. B. `01_networking_asgi_cors.md`, `02_digital_audio_pcm_basics.md`) mit klaren Erklärungen und Diagrammen nachschlagbar dokumentiert.
 - **Verständnis-Check:** Frage mich nach einem logischen Teilschritt kurz, ob die Logik klar ist, bevor wir weitermachen.
 
 ---
@@ -29,8 +30,9 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen Zyklus:
 1. **Automatisiert Testen:**
    - Jedes Backend-Feature (Audio-Funktionen, Endpunkte, mathematische Berechnungen) muss durch automatisierte Tests (z. B. `pytest` oder isolierte Test-Routinen mit synthetischen Test-Tönen) abgesichert sein.
    - **Regel:** Es wird niemals Code committet oder gepusht, der nicht vorher erfolgreich in WSL durchgetestet wurde. Führe die Tests aus und zeige das Ergebnis.
-2. **README.md aktuell halten:**
+2. **Dokumentation aktuell halten:**
    - Bei jeder Änderung, die neue Abhängigkeiten (`pip`, System-Pakete wie `ffmpeg`), geänderte Endpunkte, Konfigurationsschritte oder neue Extension-Funktionen mit sich bringt, wird die `README.md` **im selben Schritt** aktualisiert.
+   - Relevante theoretische Hintergründe werden in `docs/concepts/` dokumentiert bzw. ergänzt.
 3. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
    - Erst nach grünem Testlauf und aktualisierter Dokumentation wird der Commit erstellt und gepusht.
