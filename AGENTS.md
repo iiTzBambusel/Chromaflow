@@ -36,3 +36,9 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen Zyklus:
 3. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
    - Erst nach grünem Testlauf und aktualisierter Dokumentation wird der Commit erstellt und gepusht.
+
+---
+
+## 5. Arbeitsbereitschaft & Multi-Device Check ("Doctor")
+- **Schnelltest bei Rechnerwechsel:** Vor Beginn an einem neuen Arbeitsplatz oder auf Nachfrage ("Bin ich arbeitsbereit?") wird das Diagnose-Skript `python3 scripts/doctor.py` ausgeführt (bzw. der Workspace-Skill `doctor`).
+- Es prüft WSL2, Python-Version, Paket-Abhängigkeiten, Port 8000, Git-Synchronisation und führt `pytest` aus.

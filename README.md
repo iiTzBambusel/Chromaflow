@@ -20,7 +20,13 @@ In WSL2 (Ubuntu):
 pip install fastapi uvicorn httpx pytest --break-system-packages
 ```
 
-### 2. Backend starten
+### 2. Bereitschaftscheck (Doctor)
+Vor dem Arbeiten oder nach einem Rechnerwechsel kann mit folgendem Skript das gesamte Setup (WSL2, Python >= 3.10, installierte Pakete, Port 8000, Git-Synchronisation und Tests) validiert werden:
+```bash
+python3 scripts/doctor.py
+```
+
+### 3. Backend starten
 ```bash
 uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 # oder direkt:
@@ -28,12 +34,12 @@ python3 backend/main.py
 ```
 Das Backend ist nun unter `http://localhost:8000` sowohl in WSL2 als auch im Windows-Browser erreichbar.
 
-### 3. Tests ausführen
+### 4. Tests ausführen
 ```bash
 pytest -v backend/tests
 ```
 
-### 4. Endpunkte
+### 5. Endpunkte
 | Methode | Pfad | Beschreibung | Beispiel-Antwort |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Server-Status und Healthcheck | `{"status": "ok", "service": "chromaflow-backend"}` |

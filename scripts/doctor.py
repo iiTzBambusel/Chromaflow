@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Chromaflow Environment & Readiness Doctor.
+
+Runs diagnostics to verify if the development environment (WSL2, Python,
+dependencies, ports, git sync, and automated tests) is ready for work.
+"""
+
+import importlib.metadata
+import os
+import platform
+import socket
+import subprocess
+import sys
+
+# ANSI Colors
+GREEN = "\033[92m"
+YELLOW = "\033[93m"
+RED = "\033[91m"
+BLUE = "\033[94m"
+RESET = "\033[0m"
+BOLD = "\033[1m"
+
+REQUIRED_PACKAGES = ["fastapi", "uvicorn", "httpx", "pytest"]
+OPTIONAL_FUTURE_PACKAGES = ["numpy", "librosa", "scipy"]
+
+
+def log_pass(msg: str) -> None:
+    print(f"  {GREEN}✔{RESET} {msg}")
+
+
+def log_warn(msg: str) -> None:
+    print(f"  {YELLOW}▲{RESET} {YELLOW}{msg}{RESET}")
+
+
+def log_fail(msg: str) -> None:
+    print(f"  {RED}✖{RESET} {RED}{msg}{RESET}")
+
+
+def check_os() -> bool:
+    print(f"\n{BOLD}[1/6] Operating System & WSL2 Check{RESET}")
+    sys_name = platform.system()
+    if sys_name != "Linux":
+        log_fail(f"Non-Linux OS detected ({sys_name}). Chromaflow backend must run in WSL2 (Ubuntu).")
+        return False
+
+    is_wsl = False
+    try:
+        with open("/proc/version", "r", encoding="utf-8") as f:
+            proc_ver = f.read().lower()
+            if "microsoft" in proc_ver or "wsl" in proc_ver:
+                is_wsl = True
+    except Exception:
+        pass
+
+    if is_wsl:
+        log_pass("Running natively inside WSL2 (Ubuntu).")
+    else:
+        log_warn("Running on Linux, but WSL2 signature not confirmed.")
+    return True
+
+
+def check_python_version() -> bool:
+    print(f"\n{BOLD}[2/6] Python Version Check{RESET}")
+    major, minor = sys.version_info.major, sys.version_info.minor
+    if (major, minor) < (3, 10):
+        log_fail(f"Python {major}.{minor} is too old. Required: >= 3.10.")
+        return False
+    log_pass(f"Python version {major}.{minor}.{sys.version_info.micro} (>= 3.10) verified.")
+    return True
+
+
+def check_dependencies() -> bool:
+    print(f"\n{BOLD}[3/6] Python Dependencies Check{RESET}")
+    all_ok = True
+    missing_required = []
+
+    for pkg in REQUIRED_PACKAGES:
+        try:
+            ver = importlib.metadata.version(pkg)
+            log_pass(f"Required package '{pkg}' is installed (v{ver}).")
+        except importlib.metadata.PackageNotFoundError:
+            log_fail(f"Missing required package: '{pkg}'")
+            missing_required.append(pkg)
+            all_ok = False
+
+    if missing_required:
+        fix_cmd = f"pip install {' '.join(missing_required)} --break-system-packages"
+        print(f"    {YELLOW}Fix with:{RESET} {BOLD}{fix_cmd}{RESET}")
+
+    for pkg in OPTIONAL_FUTURE_PACKAGES:
+        try:
+            ver = importlib.metadata.version(pkg)
+            log_pass(f"Future DSP package '{pkg}' is already installed (v{ver}).")
+        except importlib.metadata.PackageNotFoundError:
+            log_warn(f"Future package '{pkg}' not yet installed (required in Phase 1.2+).")
+
+    return all_ok
+
+
+def check_port_8000() -> bool:
+    print(f"\n{BOLD}[4/6] Port 8000 Availability{RESET}")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("0.0.0.0", 8000))
+        sock.close()
+        log_pass("Port 8000 is free and can bind to 0.0.0.0.")
+        return True
+    except OSError:
+        log_warn("Port 8000 is currently occupied (a FastAPI/Uvicorn server might already be running).")
+        return True
+
+
+def check_git_status() -> bool:
+    print(f"\n{BOLD}[5/6] Git Repository & Remote Sync{RESET}")
+    try:
+        # Check current branch
+        branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], text=True
+        ).strip()
+        log_pass(f"On git branch '{branch}'.")
+
+        # Fetch status from remote
+        fetch_res = subprocess.run(
+            ["git", "fetch", "--dry-run"], capture_output=True, text=True
+        )
+        if fetch_res.returncode == 0:
+            status = subprocess.check_output(
+                ["git", "status", "-uno"], text=True
+            )
+            if "Your branch is up to date" in status:
+                log_pass("Git branch is synchronized with remote 'origin/main'.")
+            elif "Your branch is behind" in status:
+                log_warn("Local branch is BEHIND remote. Run: git pull origin main")
+            elif "Your branch is ahead" in status:
+                log_warn("Local branch has unpushed commits. Run: git push origin main")
+            else:
+                log_pass("Git status checked.")
+        return True
+    except Exception as e:
+        log_warn(f"Could not fully verify git remote: {e}")
+        return True
+
+
+def run_tests() -> bool:
+    print(f"\n{BOLD}[6/6] Automated Test Suite Execution{RESET}")
+    result = subprocess.run(
+        ["pytest", "-v", "backend/tests"],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == 0:
+        log_pass("All automated pytest test suites passed successfully.")
+        return True
+    else:
+        log_fail("Pytest test suite failed! Details below:")
+        print(result.stdout)
+        print(result.stderr)
+        return False
+
+
+def main() -> int:
+    print(f"{BLUE}{BOLD}=== Chromaflow Environment & Readiness Doctor ==={RESET}")
+    checks = [
+        check_os(),
+        check_python_version(),
+        check_dependencies(),
+        check_port_8000(),
+        check_git_status(),
+        run_tests(),
+    ]
+
+    print(f"\n{BOLD}=== Zusammenfassung ==={RESET}")
+    if all(checks):
+        print(f"{GREEN}{BOLD}✔ Alles bereit! Dein System ist voll einsatzfähig für Chromaflow.{RESET}\n")
+        return 0
+    else:
+        print(f"{RED}{BOLD}✖ Es wurden Probleme gefunden. Bitte behebe die oben markierten Fehler.{RESET}\n")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
