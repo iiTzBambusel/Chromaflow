@@ -4,6 +4,13 @@ Real-time audio analysis browser extension (BPM, musical key & metadata) powered
 
 ---
 
+## Roadmap & Projektplan
+
+Der detaillierte Umsetzungsplan in 30–45-Minuten-Etappen inklusive aktuellem Fortschritt ist hier hinterlegt:
+- [Projekt- und Phasenplan](docs/PROJECT_PLAN.md)
+
+---
+
 ## Wissensspeicher & Konzepte (Didaktische Dokumentation)
 
 Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitende Dokumentationen mit Diagrammen und theoretischen Hintergründen:

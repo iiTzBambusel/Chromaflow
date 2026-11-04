@@ -1,0 +1,117 @@
+# Chromaflow: Projekt- und Phasenplan
+
+Chromaflow ist eine universelle Chromium-Erweiterung (Manifest V3), die Audio direkt aus Browser-Tabs abgreift, an ein lokales Python-Backend (FastAPI) sendet und dort musikalische Eigenschaften wie BPM (Tempo) und Tonart (Key) via Digital Signal Processing (Librosa/NumPy) in Echtzeit bzw. Streaming-Intervallen analysiert.
+
+Dieses Dokument dient als zentrale Roadmap für die Entwicklung. Jede Etappe ist in **überschaubare 30–45-Minuten-Einheiten** geschnitten und trennt strikt **Backend** von **Frontend**.
+
+---
+
+## Architektur-Überblick
+
+```mermaid
+flowchart LR
+    subgraph Browser ["Browser (Brave / Chromium)"]
+        direction TB
+        Tab["Audio Tab\n(YouTube / SoundCloud)"]
+        SW["Service Worker\n(background.js)"]
+        Offscreen["Offscreen Document\n(AudioContext / TabCapture)"]
+        Popup["Popup UI\n(BPM / Key Display)"]
+
+        Tab -->|"chrome.tabCapture"| Offscreen
+        SW <-->|"chrome.runtime"| Offscreen
+        SW <-->|"chrome.runtime"| Popup
+    end
+
+    subgraph Backend ["Lokales Backend (WSL2: Ubuntu)"]
+        direction TB
+        API["FastAPI App\n(0.0.0.0:8000)"]
+        DSP_Key["Key Detection\n(STFT / Chromagramm)"]
+        DSP_BPM["BPM Detection\n(Onset / Beat Tracking)"]
+
+        API --> DSP_Key
+        API --> DSP_BPM
+    end
+
+    Offscreen -->|"HTTP POST / Audio-Chunks"| API
+    API -->|"JSON: {bpm, key, confidence}"| Offscreen
+```
+
+---
+
+## Phasen-Roadmap & Fortschritt
+
+### Phase 1: Backend Foundation & DSP Core (Python & FastAPI)
+Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio über mathematische Algorithmen.
+
+- [x] **Etappe 1.1: Projektstruktur, FastAPI-Skelett & Healthcheck** *(ca. 30 Min.)*
+  - FastAPI mit ASGI/Uvicorn, CORS-Middleware für Browser-Extensions.
+  - Endpunkt `GET /health`.
+  - Automatisierte Pytest-Suite ([test_api.py](backend/tests/test_api.py)).
+  - Konzept-Dokument: [01_networking_asgi_cors.md](docs/concepts/01_networking_asgi_cors.md).
+
+- [x] **Tooling: Arbeitsplatz- & Multi-Device Bereitschaft ("Doctor")**
+  - Diagnose-Skript [scripts/doctor.py](scripts/doctor.py) zur Prüfung von WSL2, Python, Dependencies, Port 8000, Git-Sync und Tests.
+  - Antigravity Workspace-Skill `.agents/skills/doctor/` für automatische Bereitstellung auf jedem Rechner.
+
+- [ ] **Etappe 1.2: Audio-Ingestion & Synthetische Audio-Testsuite** *(ca. 40 Min.)*
+  - Didaktik: PCM-Grundlagen, Sampleraten (44.1 kHz, 22.05 kHz), Bittiefe (Float32 vs Int16), Sinus-Synthese.
+  - Hilfsmodul zur mathematischen Tongenerierung für reproduzierbare Tests.
+  - Endpunkt `POST /api/analyze` für Audio-Payloads (WAV/Bytes).
+  - Validierung von Audio-Metadaten (Länge, Samplerate, Kanäle).
+  - Konzept-Dokument: `02_digital_audio_pcm_basics.md`.
+
+- [ ] **Etappe 1.3: DSP Key Detection (Tonarterkennung)** *(ca. 45 Min.)*
+  - Didaktik: Short-Time Fourier Transform (STFT), Chromagramme (12 Tonklassen), Krumhansl-Schmuckler / Temperley Key-Profile, Kosinus-Ähnlichkeit.
+  - Modul `backend/dsp/key_detector.py`.
+  - Erkennung von Grundton (Tonic) und Tongeschlecht (Major/Minor) mit Konfidenzwert.
+  - Tests mit synthetischen Akkorden (C-Dur, A-Moll etc.).
+  - Konzept-Dokument: `03_dsp_fourier_chroma_key.md`.
+
+- [ ] **Etappe 1.4: DSP Tempo & BPM Detection** *(ca. 45 Min.)*
+  - Didaktik: Onset-Strength-Envelope, Transienten-Erkennung, Autokorrelation über Zeitfenster.
+  - Modul `backend/dsp/tempo_detector.py`.
+  - BPM-Erkennung für Audioschnitte (5–10s Fenster).
+  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM).
+  - Konzept-Dokument: `04_dsp_tempo_onset_autocorrelation.md`.
+
+- [ ] **Etappe 1.5: Vereinheitlichter Analyse-Endpunkt & Pufferlogik** *(ca. 35 Min.)*
+  - Vollständige Verknüpfung von Key & BPM in `POST /api/analyze`.
+  - JSON-Schnittstellenvertrag: `{ "bpm": 128.0, "key": "A Minor", "confidence": 0.88, "duration": 5.0 }`.
+  - Vollständige Backend-Integrationstests.
+
+---
+
+### Phase 2: Frontend (Chromium Manifest V3 Extension)
+Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an das lokale WSL2-Backend.
+
+- [ ] **Etappe 2.1: Extension Skeleton & Manifest V3** *(ca. 30 Min.)*
+  - Manifest V3 Architektur (Permissions `tabCapture`, `offscreen`, `storage`).
+  - Basis Service Worker (`background.js`) und Popup (`popup.html`).
+  - Statusanzeige: Verbindung zu `http://localhost:8000/health`.
+
+- [ ] **Etappe 2.2: Audio-Capture & Offscreen Document Setup** *(ca. 45 Min.)*
+  - Warum Service Worker keinen `AudioContext` besitzen und wie `chrome.offscreen` das löst.
+  - Stream-ID Beschaffung via `chrome.tabCapture.getMediaStreamId()`.
+  - Audio-Passthrough (AudioDestinationNode), damit der Tab für den Nutzer hörbar bleibt.
+
+- [ ] **Etappe 2.3: Audio-Sampling, Pufferung & Dispatcher** *(ca. 45 Min.)*
+  - Sliding-Window Pufferung (z. B. 5 Sekunden Fenster).
+  - Senden von Audiodaten an `POST /api/analyze`.
+  - Robuste Fehlerbehandlung und Reconnect-Logik.
+
+- [ ] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 40 Min.)*
+  - UI-Design mit BPM-Anzeige, Tonart-Badge und Konfidenzwert.
+  - Takt-Pulsieren & Start/Stop-Steuerung.
+  - Persistenter Status via `chrome.storage.local`.
+
+---
+
+### Phase 3: Integration, Feinabstimmung & Release
+
+- [ ] **Etappe 3.1: Live-Audio-Validierung & Toleranzoptimierung** *(ca. 45 Min.)*
+  - End-to-End-Tests mit realen YouTube- und SoundCloud-Streams.
+  - Glättung der Ergebnisse (Moving Average zur Vermeidung von Sprüngen).
+
+- [ ] **Etappe 3.2: Finale Dokumentation & Release-Check** *(ca. 30 Min.)*
+  - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
+  - Finaler Testlauf aller Testsuiten.

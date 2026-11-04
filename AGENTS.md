@@ -33,6 +33,7 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen Zyklus:
 2. **Dokumentation aktuell halten:**
    - Bei jeder Änderung, die neue Abhängigkeiten (`pip`, System-Pakete wie `ffmpeg`), geänderte Endpunkte, Konfigurationsschritte oder neue Extension-Funktionen mit sich bringt, wird die `README.md` **im selben Schritt** aktualisiert.
    - Relevante theoretische Hintergründe werden in `docs/concepts/` dokumentiert bzw. ergänzt.
+   - Nach Abschluss einer Etappe wird der Fortschritt in `docs/PROJECT_PLAN.md` abgehakt (`[x]`).
 3. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
    - Erst nach grünem Testlauf und aktualisierter Dokumentation wird der Commit erstellt und gepusht.
