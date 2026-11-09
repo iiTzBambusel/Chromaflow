@@ -1,7 +1,10 @@
 import sys
 from pathlib import Path
-from fastapi import FastAPI
+from typing import Optional
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+
+from backend.audio import AudioValidationError, parse_wav_bytes
 
 app = FastAPI(
     title="Chromaflow Audio Engine",
@@ -25,7 +28,44 @@ async def health_check() -> dict:
     return {"status": "ok", "service": "chromaflow-backend"}
 
 
+@app.post("/api/analyze")
+async def analyze_audio(
+    request: Request,
+    file: Optional[UploadFile] = File(None),
+) -> dict:
+    """Receives and validates audio chunks (multipart upload or binary body)."""
+    raw_bytes: bytes = b""
+
+    if file is not None:
+        raw_bytes = await file.read()
+    else:
+        raw_bytes = await request.body()
+
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No audio data received. Send a WAV file as multipart form-data or raw bytes.",
+        )
+
+    try:
+        audio_data = parse_wav_bytes(raw_bytes)
+    except AudioValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+
+    return {
+        "status": "success",
+        "sample_rate": audio_data.sample_rate,
+        "channels": audio_data.channels,
+        "duration_sec": audio_data.duration_sec,
+        "num_samples": audio_data.num_samples,
+    }
+
+
 if __name__ == "__main__":
+
     import uvicorn
 
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

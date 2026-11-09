@@ -16,6 +16,7 @@ Der detaillierte Umsetzungsplan in 30–45-Minuten-Etappen inklusive aktuellem F
 Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitende Dokumentationen mit Diagrammen und theoretischen Hintergründen:
 
 - [Konzept 01: Networking, ASGI & CORS](docs/concepts/01_networking_asgi_cors.md) – WSGI vs. ASGI (Uvicorn), WSL2-Netzwerkbrücke (`0.0.0.0`) und Cross-Origin Resource Sharing.
+- [Konzept 02: Digitale Audio-Grundlagen & PCM](docs/concepts/02_digital_audio_pcm_basics.md) – Sampling (Nyquist-Shannon), Bittiefe (Int16 vs. Float32), WAV/RIFF-Container und Mono-Downmixing.
 
 ---
 
@@ -24,7 +25,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 ### 1. Abhängigkeiten installieren
 In WSL2 (Ubuntu):
 ```bash
-pip install fastapi uvicorn httpx pytest --break-system-packages
+pip install fastapi uvicorn httpx pytest numpy python-multipart --break-system-packages
 ```
 
 ### 2. Bereitschaftscheck (Doctor)
@@ -50,5 +51,6 @@ pytest -v backend/tests
 | Methode | Pfad | Beschreibung | Beispiel-Antwort |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Server-Status und Healthcheck | `{"status": "ok", "service": "chromaflow-backend"}` |
+| `POST` | `/api/analyze` | Empfang und Validierung von WAV-Audio-Chunks (Multipart oder Raw-Bytes) | `{"status": "success", "sample_rate": 44100, "channels": 1, "duration_sec": 1.5, "num_samples": 66150}` |
 
 

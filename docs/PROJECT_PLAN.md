@@ -53,12 +53,11 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
   - Diagnose-Skript [scripts/doctor.py](scripts/doctor.py) zur Prüfung von WSL2, Python, Dependencies, Port 8000, Git-Sync und Tests.
   - Antigravity Workspace-Skill `.agents/skills/doctor/` für automatische Bereitstellung auf jedem Rechner.
 
-- [ ] **Etappe 1.2: Audio-Ingestion & Synthetische Audio-Testsuite** *(ca. 40 Min.)*
+- [x] **Etappe 1.2: Audio-Ingestion & Synthetische Audio-Testsuite** *(ca. 40 Min.)*
   - Didaktik: PCM-Grundlagen, Sampleraten (44.1 kHz, 22.05 kHz), Bittiefe (Float32 vs Int16), Sinus-Synthese.
-  - Hilfsmodul zur mathematischen Tongenerierung für reproduzierbare Tests.
-  - Endpunkt `POST /api/analyze` für Audio-Payloads (WAV/Bytes).
-  - Validierung von Audio-Metadaten (Länge, Samplerate, Kanäle).
-  - Konzept-Dokument: `02_digital_audio_pcm_basics.md`.
+  - Hilfsmodul zur mathematischen Tongenerierung für reproduzierbare Tests ([synth.py](backend/synth.py)).
+  - Endpunkt `POST /api/analyze` für Audio-Payloads (WAV/Bytes) mit Validierung von Audio-Metadaten ([audio.py](backend/audio.py)).
+  - Konzept-Dokument: [02_digital_audio_pcm_basics.md](docs/concepts/02_digital_audio_pcm_basics.md).
 
 - [ ] **Etappe 1.3: DSP Key Detection (Tonarterkennung)** *(ca. 45 Min.)*
   - Didaktik: Short-Time Fourier Transform (STFT), Chromagramme (12 Tonklassen), Krumhansl-Schmuckler / Temperley Key-Profile, Kosinus-Ähnlichkeit.
