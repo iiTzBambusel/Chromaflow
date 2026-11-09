@@ -126,3 +126,106 @@ Ein Akkord entsteht durch lineare Superposition (Addition) mehrerer Frequenzen. 
 $$s_{\text{chord}}[n] = \frac{1}{3} \left( \sin(2\pi f_C t_n) + \sin(2\pi f_E t_n) + \sin(2\pi f_G t_n) \right)$$
 
 Der Vorfaktor $\frac{1}{3}$ verhindert, dass die Summe $1.0$ übersteigt und Verzerrungen entstehen.
+
+---
+
+## 7. Programmtechnische Code-Analyse (Code Deep Dive)
+
+In diesem Abschnitt untersuchen wir die programmtechnische Umsetzung in [`backend/synth.py`](backend/synth.py), [`backend/audio.py`](backend/audio.py) und [`backend/main.py`](backend/main.py).
+
+### A. Vektorisierte Tongenerierung in `backend/synth.py`
+
+#### 1. `np.linspace(0, duration_sec, total_samples, endpoint=False)`
+* **Was tut es?** Erzeugt ein 1D-Array von `total_samples` gleichmäßig verteilten Zeitpunkten zwischen $0$ und `duration_sec`.
+* **Warum `endpoint=False`?** Standardmäßig schließt `np.linspace` den Endwert ein (`endpoint=True`). Bei Audiosignalen und Fourier-Analysen führt das Einschließen des Endpunkts jedoch dazu, dass der allerletzte Abtastwert mit dem Startwert der nächsten Periode identisch ist. Das erzeugt einen minimalen Phasensprung (Glitches / Klicks) bei Aneinanderreihung. Mit `endpoint=False` wird das Intervall $[0, T)$ mathematisch exakt in äquidistante Zeitschritte $\Delta t = \frac{1}{f_s}$ unterteilt.
+
+#### 2. Vektorisierung statt Python-Schleife
+```python
+signal = amplitude * np.sin(2.0 * np.pi * frequency_hz * t, dtype=np.float32)
+```
+* Würde man eine normale Python-`for`-Schleife über $44.100$ Samples schreiben, müsste der Python-Interpreter für jedes einzelne Sample Typ-Checks, Boxing/Unboxing und Funktionsaufrufe durchführen (dauert ca. 15–30 ms in reinem Python).
+* **NumPy-Vektorisierung:** Der Ausdruck `2.0 * np.pi * frequency_hz * t` wird als zusammenhängender C-Array-Puffer im Arbeitsspeicher berechnet. NumPy führt die Sinus-Berechnung mit kompilierter C-Geschwindigkeit und SIMD-Prozessorinstruktionen (AVX2/SSE) parallelisiert aus (dauert unter 0.2 ms).
+
+#### 3. Digitale Skalierung & Clipping
+```python
+clipped = np.clip(audio, -1.0, 1.0)
+int16_samples = (clipped * 32767.0).astype(np.int16)
+```
+* `np.clip`: Verhindert Integer-Overflows. Wenn ein Float-Wert z. B. $+1.02$ betrüge, würde ein ungeschützter Cast zu `np.int16` überlaufen und zu einem negativen Wert ($-32768$) umschlagen (digitales Knacken).
+* Skalierungsfaktor `32767.0`: Ein vorzeichenbehafteter 16-Bit-Integer (`int16`) hat den Bereich $[-32768, +32767]$. Die Multiplikation bildet den Bereich $[-1.0, 1.0]$ exakt auf den maximalen Aussteuerungsbereich ab.
+
+#### 4. Interleaving mit `np.column_stack`
+```python
+if num_channels == 2 and int16_samples.ndim == 1:
+    stereo_samples = np.column_stack((int16_samples, int16_samples))
+    raw_pcm = stereo_samples.tobytes()
+```
+* `np.column_stack`: Nimmt zwei 1D-Arrays der Länge $N$ (linker und rechter Kanal) und stapelt sie nebeneinander zu einer $N \times 2$-Matrix.
+* `.tobytes()`: Liest den C-Puffer zeilenweise aus (`Row-Major C-Order`). Dadurch liegen die Bytes im RAM automatisch im interleaved Standardformat vor: $[L_0, R_0, L_1, R_1, \dots]$.
+
+#### 5. In-Memory WAV-Datei via `io.BytesIO`
+```python
+buffer = io.BytesIO()
+with wave.open(buffer, "wb") as wav_file:
+    wav_file.setnchannels(num_channels)
+    wav_file.setsampwidth(2)
+    wav_file.setframerate(sample_rate)
+    wav_file.writeframes(raw_pcm)
+return buffer.getvalue()
+```
+* `io.BytesIO()`: Erstellt ein virtuelles Dateiobjekt komplett im RAM (Heap).
+* Pythons Standardmodul `wave` verlangt ein file-like Object mit `.write()`. Durch `BytesIO` schreiben wir eine vollwertige WAV-Datei mit RIFF-Header, ohne die Festplatte zu belasten.
+* `buffer.getvalue()`: Gibt die rohen Bytes zurück, die wir direkt per HTTP an APIs senden können.
+
+---
+
+### B. Audio-Ingestion & Parsing in `backend/audio.py`
+
+#### 1. Datencontainer mit `@dataclass`
+```python
+@dataclass
+class AudioData:
+    samples: np.ndarray
+    sample_rate: int
+    duration_sec: float
+    channels: int
+    num_samples: int
+```
+* Im Gegensatz zu einem einfachen Python-`dict` erzwingt eine `dataclass` Typdeklarationen und IDE-Autovervollständigung.
+* Sie generiert automatisch performante `__init__`, `__repr__` und `__eq__` Methoden ohne Boilerplate.
+
+#### 2. Zero-Copy Bytestream-Parsing via `np.frombuffer`
+```python
+raw_samples = np.frombuffer(raw_frames, dtype=np.int16)
+samples_float = raw_samples.astype(np.float32) / 32768.0
+```
+* `np.frombuffer`: Interpretiert einen bestehenden Python-`bytes`-Speicherbereich direkt als Array von 16-Bit Zahlen, **ohne** die Daten im RAM zu duplizieren (Zero-Copy View).
+* Erst `.astype(np.float32) / 32768.0` allokiert ein neues Array für normalisierte Berechnungen in $[-1.0, 1.0]$.
+
+#### 3. Vektorisierter Stereo-Downmix via `reshape` und `mean`
+```python
+if channels == 2:
+    reshaped = samples_float.reshape(-1, 2)
+    mono_samples = reshaped.mean(axis=1)
+```
+* `samples_float` ist ein flaches 1D-Array der Form $[2N]$.
+* `reshape(-1, 2)`: Die Dimension `-1` bedeutet: "Berechne die Zeilenanzahl automatisch so, dass jede Zeile genau 2 Spalten hat ($[N, 2]$)". Jede Zeile repräsentiert nun ein Sample-Paar: `[L_n, R_n]`.
+* `.mean(axis=1)`: Berechnet den Mittelwert entlang der horizontalen Achse (Achse 1), also $\frac{L_n + R_n}{2}$ für jede Zeile. Das Ergebnis ist ein 1D-Array der Länge $N$ (reines Mono).
+
+---
+
+### C. Endpunkt-Design in `backend/main.py` (`POST /api/analyze`)
+
+```python
+@app.post("/api/analyze")
+async def analyze_audio(
+    request: Request,
+    file: Optional[UploadFile] = File(None),
+) -> dict:
+```
+* **Dualer Payload-Empfang:**
+  1. Sendet der Browser ein HTML-Formular oder ein `FormData`-Objekt (`multipart/form-data`), belegt FastAPI den Parameter `file: UploadFile`. Die Bytes werden asynchron gestreamt (`await file.read()`).
+  2. Sendet der Browser oder ein CLI-Skript einen direkten Binärstream (`Content-Type: audio/wav`), ist `file` gleich `None`. Der Code greift dann per Fallback auf `raw_bytes = await request.body()` zu.
+* **Robuste Fehlerbehandlung mit `HTTPException`:**
+  - Scheitert die WAV-Validierung (z. B. Audioschnipsel unter 0.2 Sekunden oder ungültige Samplerate), fängt `except AudioValidationError` dies ab und wirft eine `HTTPException(status_code=400, detail=str(e))`. Der Browser erhält einen sauberen JSON-Fehler und stürzt nicht mit einem unkontrollierten 500 Internal Server Error ab.
+

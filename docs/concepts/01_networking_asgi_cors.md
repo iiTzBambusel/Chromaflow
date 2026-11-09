@@ -118,3 +118,80 @@ app.add_middleware(
 > [!NOTE]
 > **Wichtiges CORS-Detail bei `allow_credentials=True`:**
 > Laut W3C-Sicherheitsstandard darf ein Server niemals `Access-Control-Allow-Origin: *` zusammen mit `Access-Control-Allow-Credentials: true` senden. FastAPI/Starlette löst dies intelligent: Wenn `allow_origins=["*"]` gesetzt ist, spiegelt die Middleware den genauen Wert des eingehenden `Origin`-Headers (z. B. `chrome-extension://...`) dynamisch in `Access-Control-Allow-Origin` wider und setzt `Access-Control-Allow-Credentials: true`. Dadurch akzeptiert der Browser die Antwort auch mit Credentials.
+
+---
+
+## 4. Programmtechnische Code-Analyse (Code Deep Dive)
+
+In diesem Abschnitt beleuchten wir die konkreten Python-Konstrukte und Mechanismen, die in Etappe 1.1 und im Diagnose-Tooling zum Einsatz kommen.
+
+### A. Server-Initialisierung & Pfad-Auflösung in `backend/main.py`
+
+```python
+import sys
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI(
+    title="Chromaflow Audio Engine",
+    description="Backend audio analysis service for Chromaflow browser extension",
+    version="0.1.0",
+)
+```
+
+#### Warum `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`?
+Wenn ein Python-Skript direkt mit `python3 backend/main.py` ausgeführt wird, setzt der Python-Interpreter das Arbeitsverzeichnis `sys.path[0]` standardmäßig auf den Ordner der Datei (`backend/`). Dadurch schlagen absolute Modulimporte wie `from backend.audio import ...` fehl, da Python nach `backend/backend/audio.py` suchen würde.
+- `Path(__file__).resolve()`: Ermittelt den absoluten kanonischen Pfad der Datei `main.py` unter Auflösung aller Symlinks.
+- `.parent.parent`: Navigiert zwei Verzeichnisebenen nach oben – also direkt in das Projekt-Wurzelverzeichnis (`<repo-root>/Chromaflow`).
+- `sys.path.insert(0, ...)`: Fügt diesen Pfad an Index 0 der Modul-Suchliste ein. Dadurch funktionieren alle relativen und absoluten Importe unabhängig davon, aus welchem Verzeichnis der Entwickler das Skript startet.
+
+#### Asynchrone Endpunkte: `async def health_check() -> dict:`
+- Das Schlüsselwort `async` teilt FastAPI mit, dass dieser Endpunkt in der `asyncio`-Event-Loop ausgeführt werden kann, ohne einen dedizierten Worker-Thread im Thread-Pool zu belegen.
+- Typ-Annotation `-> dict`: FastAPI und Pydantic nutzen diese Typisierung zur automatischen Generierung des OpenAPI/Swagger-Schemas (abrufbar unter `/docs`).
+
+---
+
+### B. Diagnose & Umgebungsprüfung in `scripts/doctor.py`
+
+Das Skript [`scripts/doctor.py`](scripts/doctor.py) prüft vor Arbeitsbeginn die gesamte Umgebung ohne externe Drittanbieter-Bibliotheken:
+
+#### 1. Low-Level Socket Binding (Port-Prüfung)
+```python
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    sock.bind(("0.0.0.0", 8000))
+    sock.close()
+    return True
+except OSError:
+    return False
+```
+- `socket.AF_INET`: Verwendet das IPv4-Protokoll.
+- `socket.SOCK_STREAM`: Erstellt einen TCP-Socket (Streaming-Socket im Gegensatz zu UDP Datagram).
+- `SO_REUSEADDR`: Weist den Linux-Kernel an, den Port auch dann als bindbar zu betrachten, wenn ein vorheriger Prozess kurz zuvor beendet wurde und der Socket sich noch im TCP-Zustand `TIME_WAIT` befindet.
+- `sock.bind(("0.0.0.0", 8000))`: Versucht, den Port exakt auf allen Netzwerk-Interfaces zu belegen. Schlägt dies mit einem `OSError` (Fehlercode `EADDRINUSE`) fehl, wissen wir sofort, dass bereits ein Prozess (z. B. ein laufender Uvicorn-Server) auf diesem Port lauscht.
+
+#### 2. Paketprüfung ohne Laufzeit-Import via `importlib.metadata`
+```python
+import importlib.metadata
+
+ver = importlib.metadata.version("fastapi")
+```
+- **Problem bei klassischem `import fastapi`:** Ein schweres Modul zu importieren, lädt dessen gesamten Abhängigkeitsbaum in den RAM und führt Modul-Initialisierungs-Code aus. Ist ein Paket fehlerhaft oder fehlt eine Unter-Abhängigkeit, stürzt das Skript ab.
+- **Lösung mit `importlib.metadata.version()`:** Liest lediglich die Metadaten-Dateien (z. B. `dist-info/METADATA`) aus dem Dateisystem der Python-Installation (`site-packages`), ohne das Paket in den Speicher zu laden. Dies ist extrem schnell, sicher und isoliert.
+
+#### 3. Subprocess Execution & Returncode
+```python
+result = subprocess.run(
+    ["pytest", "-v", "backend/tests"],
+    capture_output=True,
+    text=True,
+)
+if result.returncode == 0:
+    ...
+```
+- `capture_output=True`: Leitet `stdout` und `stderr` in Strings um, statt sie unkontrolliert ins Terminal zu blasen.
+- `text=True`: Dekodiert die Bytes automatisch als UTF-8-String.
+- `returncode == 0`: Nach POSIX-Standard signalisiert Exit-Code 0 einen fehlerfreien Durchlauf. Ein Code $\neq 0$ signalisiert fehlgeschlagene Tests.
+

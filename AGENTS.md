@@ -4,11 +4,16 @@ Wir entwickeln **Chromaflow**, eine universelle Chromium-Erweiterung (Manifest V
 ---
 
 ## 2. Arbeits- & Mentoring-Modus (Pflicht)
-Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte verstehe**.
+Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte sowie den Code im Detail verstehe**.
 - **Erklären vor dem Coden:** Bevor du Dateien anlegst oder änderst, erkläre mir kurz und präzise, **was** du tust und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
 - **Keine unkommentierten Code-Dumps:** Teile komplexe Features in kleine, nachvollziehbare Schritte auf.
-- **Konzept-Dokumentation (Wissensspeicher):** Jedes neue theoretische, architektonische oder mathematische Konzept wird zusätzlich in einer dedizierten Markdown-Datei im Ordner `docs/concepts/` (z. B. `01_networking_asgi_cors.md`, `02_digital_audio_pcm_basics.md`) mit klaren Erklärungen und Diagrammen nachschlagbar dokumentiert.
-- **Verständnis-Check:** Frage mich nach einem logischen Teilschritt kurz, ob die Logik klar ist, bevor wir weitermachen.
+- **Programmtechnische Code-Didaktik (Code Deep Dive):** Erklärungen dürfen nicht auf der Theorie-Ebene verharren. Erkläre mir auch immer **den konkreten Programmcode auf technischer Ebene**:
+  - Welche Sprach- und Bibliotheksfeatures werden genutzt und warum (z. B. `@dataclass`, `io.BytesIO`, NumPy-Vektorisierung statt Python-Schleifen, `wave`-Header-Strukturen)?
+  - Wie fließen die Daten auf Zeilen- und Typenebene durch die Funktionen?
+- **Konsistente Konzept-Dokumentation (Wissensspeicher):** Jedes Dokument im Ordner `docs/concepts/` (z. B. `01_networking_asgi_cors.md`, `02_digital_audio_pcm_basics.md`) folgt einem einheitlichen Aufbau:
+  1. Theoretische & mathematische Grundlagen (inklusive Mermaid-Diagrammen).
+  2. Dedizierter Abschnitt *"Programmtechnische Code-Analyse"* mit Erläuterung der konkreten Python-Konstrukte und Code-Muster.
+- **Verständnis-Check & Code-Walkthrough:** Führe nach jedem Schritt einen verständlichen Code-Walkthrough durch und frage mich kurz, ob die Logik und der Code klar sind, bevor wir weitergehen.
 
 ---
 
@@ -23,20 +28,22 @@ Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrunde
 
 ---
 
-## 4. Strenger Workflow: Testen, Dokumentieren & Committen
+## 4. Strenger Workflow: Testen, Erklären & Committen (Commit-Gate)
 
-Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen Zyklus:
+Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zyklus:
 
-1. **Automatisiert Testen:**
+1. **Automatisiert Testen & Ergebnis vorlegen:**
    - Jedes Backend-Feature (Audio-Funktionen, Endpunkte, mathematische Berechnungen) muss durch automatisierte Tests (z. B. `pytest` oder isolierte Test-Routinen mit synthetischen Test-Tönen) abgesichert sein.
-   - **Regel:** Es wird niemals Code committet oder gepusht, der nicht vorher erfolgreich in WSL durchgetestet wurde. Führe die Tests aus und zeige das Ergebnis.
-2. **Dokumentation aktuell halten:**
+   - **Regel:** Führe die Tests aus und zeige das vollständige Testergebnis unaufgefordert im Chat.
+2. **Dokumentation aktuell & konsistent halten:**
    - Bei jeder Änderung, die neue Abhängigkeiten (`pip`, System-Pakete wie `ffmpeg`), geänderte Endpunkte, Konfigurationsschritte oder neue Extension-Funktionen mit sich bringt, wird die `README.md` **im selben Schritt** aktualisiert.
-   - Relevante theoretische Hintergründe werden in `docs/concepts/` dokumentiert bzw. ergänzt.
+   - Relevante theoretische Hintergründe und programmtechnische Code-Analysen werden in `docs/concepts/` dokumentiert bzw. ergänzt.
    - Nach Abschluss einer Etappe wird der Fortschritt in `docs/PROJECT_PLAN.md` abgehakt (`[x]`).
-3. **Sauber Committen & Pushen:**
+3. **Programmtechnischer Walkthrough & Nutzer-Go (Commit-Gate):**
+   - Gehe den geschriebenen Code im Chat programmtechnisch durch (was tut welche Zeile/Funktion).
+   - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit.
+4. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
-   - Erst nach grünem Testlauf und aktualisierter Dokumentation wird der Commit erstellt und gepusht.
 
 ---
 
