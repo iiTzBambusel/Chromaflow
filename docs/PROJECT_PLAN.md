@@ -59,12 +59,12 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
   - Endpunkt `POST /api/analyze` für Audio-Payloads (WAV/Bytes) mit Validierung von Audio-Metadaten ([audio.py](backend/audio.py)).
   - Konzept-Dokument: [02_digital_audio_pcm_basics.md](docs/concepts/02_digital_audio_pcm_basics.md).
 
-- [ ] **Etappe 1.3: DSP Key Detection (Tonarterkennung)** *(ca. 45 Min.)*
+- [x] **Etappe 1.3: DSP Key Detection (Tonarterkennung)** *(ca. 45 Min.)*
   - Didaktik: Short-Time Fourier Transform (STFT), Chromagramme (12 Tonklassen), Krumhansl-Schmuckler / Temperley Key-Profile, Kosinus-Ähnlichkeit.
-  - Modul `backend/dsp/key_detector.py`.
+  - Modul [key_detector.py](backend/dsp/key_detector.py).
   - Erkennung von Grundton (Tonic) und Tongeschlecht (Major/Minor) mit Konfidenzwert.
-  - Tests mit synthetischen Akkorden (C-Dur, A-Moll etc.).
-  - Konzept-Dokument: `03_dsp_fourier_chroma_key.md`.
+  - Tests mit synthetischen Akkorden ([test_key_detector.py](backend/tests/test_key_detector.py)).
+  - Konzept-Dokument: [03_dsp_fourier_chroma_key.md](docs/concepts/03_dsp_fourier_chroma_key.md).
 
 - [ ] **Etappe 1.4: DSP Tempo & BPM Detection** *(ca. 45 Min.)*
   - Didaktik: Onset-Strength-Envelope, Transienten-Erkennung, Autokorrelation über Zeitfenster.

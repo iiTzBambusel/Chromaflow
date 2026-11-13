@@ -20,8 +20,17 @@ BLUE = "\033[94m"
 RESET = "\033[0m"
 BOLD = "\033[1m"
 
-REQUIRED_PACKAGES = ["fastapi", "uvicorn", "httpx", "pytest", "numpy", "python_multipart"]
-OPTIONAL_FUTURE_PACKAGES = ["librosa", "scipy"]
+REQUIRED_PACKAGES = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "pytest",
+    "numpy",
+    "python_multipart",
+    "librosa",
+    "scipy",
+]
+OPTIONAL_FUTURE_PACKAGES: list[str] = []
 
 
 def log_pass(msg: str) -> None:
