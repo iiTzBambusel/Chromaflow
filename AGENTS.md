@@ -44,6 +44,8 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
    - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit.
 4. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
+   - **Entry-Point-Absicherung:** Verlasse dich bei ausführbaren Skripten (z. B. `backend/main.py`, `scripts/*.py`) niemals allein auf `pytest.ini` (`pythonpath = .`). Prüfe bzw. teste per Subprozess aus `/tmp`, dass `python3 <skript>.py` das `backend`-Paket selbstständig auflöst.
+   - **Sandbox-Handoff bei Git:** Falls `.git/index.lock` wegen Read-only-Sandbox scheitert, brich ohne weitere Umgehungsversuche ab und liefere dem Nutzer direkt die fertigen atomaren `git add`/`git commit`/`git push`-Befehle.
 
 ---
 
