@@ -1,6 +1,13 @@
+import os
 import sys
 from pathlib import Path
 from typing import Optional
+
+# Ensure project root is on sys.path before importing `backend.*` when run directly
+PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -65,9 +72,15 @@ async def analyze_audio(
 
 
 if __name__ == "__main__":
-
     import uvicorn
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    
+    # Propagate project root to Uvicorn's reloader subprocess
+    existing_pythonpath = os.environ.get("PYTHONPATH", "")
+    if PROJECT_ROOT not in existing_pythonpath.split(os.pathsep):
+        os.environ["PYTHONPATH"] = (
+            f"{PROJECT_ROOT}{os.pathsep}{existing_pythonpath}"
+            if existing_pythonpath
+            else PROJECT_ROOT
+        )
+
     uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)
