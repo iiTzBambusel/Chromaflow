@@ -6,6 +6,7 @@ Wir entwickeln **Chromaflow**, eine universelle Chromium-Erweiterung (Manifest V
 ## 2. Arbeits- & Mentoring-Modus (Pflicht)
 Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte sowie den Code im Detail verstehe**.
 - **Erklären vor dem Coden:** Bevor du Dateien anlegst oder änderst, erkläre mir kurz und präzise, **was** du tust und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
+- **Intuition im Chat, Tiefe in den Docs (NotebookLM-ready):** Halte Erklärungen im Chat alltagsnah, möglichst formelfrei und fokussiert auf **Architektur, Datenfluss und Code-Wirkung**. Lagere ausführliche mathematische Herleitungen sauber und selbstständig lesbar in `docs/concepts/` aus, sodass der Ordner später direkt als Wissensbasis (z. B. für NotebookLM) genutzt werden kann.
 - **Keine unkommentierten Code-Dumps:** Teile komplexe Features in kleine, nachvollziehbare Schritte auf.
 - **Programmtechnische Code-Didaktik (Code Deep Dive):** Erklärungen dürfen nicht auf der Theorie-Ebene verharren. Erkläre mir auch immer **den konkreten Programmcode auf technischer Ebene**:
   - Welche Sprach- und Bibliotheksfeatures werden genutzt und warum (z. B. `@dataclass`, `io.BytesIO`, NumPy-Vektorisierung statt Python-Schleifen, `wave`-Header-Strukturen)?
@@ -13,7 +14,7 @@ Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrunde
 - **Konsistente Konzept-Dokumentation (Wissensspeicher):** Jedes Dokument im Ordner `docs/concepts/` (z. B. `01_networking_asgi_cors.md`, `02_digital_audio_pcm_basics.md`) folgt einem einheitlichen Aufbau:
   1. Theoretische & mathematische Grundlagen (inklusive Mermaid-Diagrammen).
   2. Dedizierter Abschnitt *"Programmtechnische Code-Analyse"* mit Erläuterung der konkreten Python-Konstrukte und Code-Muster.
-- **Verständnis-Check & Code-Walkthrough:** Führe nach jedem Schritt einen verständlichen Code-Walkthrough durch und frage mich kurz, ob die Logik und der Code klar sind, bevor wir weitergehen.
+- **Verständnis-Check & Code-Walkthrough:** Führe nach jedem Schritt einen verständlichen Code-Walkthrough durch und prüfe im Verständnis-Check **Architektur, Datenfluss oder Code-Verhalten** (keine abstrakten Mathe-Abfragen).
 
 ---
 
@@ -41,7 +42,7 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
    - Nach Abschluss einer Etappe wird der Fortschritt in `docs/PROJECT_PLAN.md` abgehakt (`[x]`).
 3. **Programmtechnischer Walkthrough & Nutzer-Go (Commit-Gate):**
    - Gehe den geschriebenen Code im Chat programmtechnisch durch (was tut welche Zeile/Funktion).
-   - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit.
+   - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit (und auf Wunsch bzw. Nachfrage direkt gemeinsam der `git push`). Frage am Ende einer Etappe immer klar nach **Commit & Push** zusammen.
 4. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
    - **Entry-Point-Absicherung:** Verlasse dich bei ausführbaren Skripten (z. B. `backend/main.py`, `scripts/*.py`) niemals allein auf `pytest.ini` (`pythonpath = .`). Prüfe bzw. teste per Subprozess aus `/tmp`, dass `python3 <skript>.py` das `backend`-Paket selbstständig auflöst.

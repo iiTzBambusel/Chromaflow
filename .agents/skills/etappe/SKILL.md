@@ -19,14 +19,20 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
 
 2. **Didaktik vorab (Pflicht laut AGENTS.md):**
    - Erkläre dem Nutzer kurz und präzise *was* gebaut wird, *warum* und welche Design-Entscheidungen anstehen, bevor Dateien erstellt oder geändert werden.
+   - Lege den Etappen-Plan (inkl. Design-Entscheidungen, Dateiliste und Verifikationsplan) standardmäßig als `implementation_plan.md`-Artifact (`RequestFeedback=true`) vor, damit der Nutzer direkt über Zeilenkommentare freigeben kann.
    - Teile größere Etappen in kleine, nachvollziehbare Schritte auf.
 
 3. **Implementierung & Absicherung:**
+   - Vor neuen Bibliotheks-Features (z. B. `librosa`, Browser-APIs) kurz die real installierten Signaturen/Verfügbarkeiten prüfen, statt auf veraltete API-Namen zu vertrauen.
    - Bei DSP-Modulen: Parameter frühzeitig gegen synthetische Signale (`backend/synth.py`) und automatisierte Tests validieren.
    - Bei neuen ausführbaren Skripten/Entry-Points: direkten Aufruf via `python3 <datei>.py` ohne `PYTHONPATH=.` absichern (Subprocess-Test aus `/tmp`).
 
 4. **Automatisierte Tests & Doctor:**
    - Führe `pytest -v backend/tests` und `python3 scripts/doctor.py` aus und zeige das vollständige Ergebnis unaufgefordert im Chat.
+   - Bei Änderungen an `backend/main.py`, Server-Endpunkten oder Abhängigkeiten zusätzlich den Dual-Startup-Smoke-Test ausführen:
+     ```bash
+     python3 scripts/smoke_test_server.py
+     ```
 
 5. **Dokumentation synchron halten:**
    - Erstelle bzw. aktualisiere das Konzept-Dokument in `docs/concepts/0X_*.md` mit einheitlicher Struktur:
@@ -36,5 +42,5 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
    - Hake die Etappe in `docs/PROJECT_PLAN.md` ab (`[x]`).
 
 6. **Code-Walkthrough & Commit-Gate:**
-   - Erkläre den geschriebenen Code programmtechnisch (Zeilen, Datenfluss, genutzte Sprach-/Bibliotheksfeatures) und stelle einen kurzen Verständnis-Check.
-   - Erst nach explizitem Nutzer-Go committen (oder fertige atomare `git add`/`git commit`/`git push`-Befehle liefern, falls `.git` in der Sandbox schreibgeschützt ist).
+   - Erkläre den geschriebenen Code programmtechnisch (Zeilen, Datenfluss, genutzte Sprach-/Bibliotheksfeatures) und stelle einen kurzen Verständnis-Check zu **Architektur, Datenfluss oder Code-Verhalten** (keine abstrakten Mathe-Abfragen).
+   - Erst nach explizitem Nutzer-Go committen und pushen — frage am Ende klar nach **Commit & Push** zusammen (oder liefere fertige atomare `git add`/`git commit`/`git push`-Befehle, falls `.git` in der Sandbox schreibgeschützt ist).

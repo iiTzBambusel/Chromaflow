@@ -14,13 +14,14 @@ Dieser Skill führt eine vollständige Systemdiagnose durch, um sicherzustellen,
 ## Anweisungen für den Agenten
 
 1. **Diagnose-Skript ausführen:**
-   Führe das Skript aus:
+   Führe das Skript aus (prüft auch echten Remote-Sync via `git ls-remote` und offene Änderungen im Arbeitsbaum):
    ```bash
    python3 scripts/doctor.py
    ```
+   Bei Rückfragen zum vollständigen Test-Detailgrad zusätzlich `pytest -v backend/tests` ausführen bzw. den Stand der nächsten offenen Etappe in `docs/PROJECT_PLAN.md` nachsehen.
 
 2. **Ergebnis analysieren:**
-   - **Alle Checks grün (Exit Code 0):** Bestätige dem Nutzer kurz und präzise, dass das System voll einsatzfähig ist (Python-Version, Dependencies, Port 8000, Git-Sync und grüne Tests).
+   - **Alle Checks grün (Exit Code 0):** Bestätige dem Nutzer kurz und präzise den Einsatz- und Aktualitätsstand (Python-Version, Dependencies, Port 8000, lokaler Commit vs. `origin/main`, nächste offene Etappe in `docs/PROJECT_PLAN.md`, grüne Tests).
    - **Abhängigkeiten fehlen:**
      Installiere die fehlenden Pakete global in WSL2 via:
      ```bash

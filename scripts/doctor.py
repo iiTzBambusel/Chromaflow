@@ -7,10 +7,13 @@ dependencies, ports, git sync, and automated tests) is ready for work.
 
 import importlib.metadata
 import os
+from pathlib import Path
 import platform
 import socket
 import subprocess
 import sys
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # ANSI Colors
 GREEN = "\033[92m"
@@ -120,31 +123,81 @@ def check_port_8000() -> bool:
         return True
 
 
+def _is_git_ancestor(ancestor_sha: str, descendant_sha: str) -> bool:
+    """Returns True if ancestor_sha is reachable from descendant_sha locally."""
+    obj_check = subprocess.run(
+        ["git", "cat-file", "-e", f"{ancestor_sha}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+    )
+    if obj_check.returncode != 0:
+        return False
+
+    res = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor_sha, descendant_sha],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+    )
+    return res.returncode == 0
+
+
 def check_git_status() -> bool:
     print(f"\n{BOLD}[5/6] Git Repository & Remote Sync{RESET}")
     try:
-        # Check current branch
         branch = subprocess.check_output(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"], text=True
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            text=True,
+            cwd=str(REPO_ROOT),
         ).strip()
-        log_pass(f"On git branch '{branch}'.")
+        local_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            text=True,
+            cwd=str(REPO_ROOT),
+        ).strip()
+        log_pass(f"On git branch '{branch}' at {local_sha[:7]}.")
 
-        # Fetch status from remote
-        fetch_res = subprocess.run(
-            ["git", "fetch", "--dry-run"], capture_output=True, text=True
+        porcelain = subprocess.check_output(
+            ["git", "status", "--porcelain"],
+            text=True,
+            cwd=str(REPO_ROOT),
         )
-        if fetch_res.returncode == 0:
-            status = subprocess.check_output(
-                ["git", "status", "-uno"], text=True
+        changed_lines = [line for line in porcelain.splitlines() if line.strip()]
+        if not changed_lines:
+            log_pass("Working tree is clean (no uncommitted changes).")
+        else:
+            log_warn(
+                f"Working tree has {len(changed_lines)} uncommitted change(s). Run: git status -sb"
             )
-            if "Your branch is up to date" in status:
-                log_pass("Git branch is synchronized with remote 'origin/main'.")
-            elif "Your branch is behind" in status:
-                log_warn("Local branch is BEHIND remote. Run: git pull origin main")
-            elif "Your branch is ahead" in status:
-                log_warn("Local branch has unpushed commits. Run: git push origin main")
+
+        remote_ref = "HEAD" if branch == "HEAD" else f"refs/heads/{branch}"
+        remote_label = "origin/HEAD" if branch == "HEAD" else f"origin/{branch}"
+        ls_res = subprocess.run(
+            ["git", "ls-remote", "origin", remote_ref],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            cwd=str(REPO_ROOT),
+        )
+        if ls_res.returncode == 0 and ls_res.stdout.strip():
+            remote_sha = ls_res.stdout.strip().split()[0]
+            if remote_sha == local_sha:
+                log_pass(f"Local HEAD ({local_sha[:7]}) matches remote '{remote_label}'.")
+            elif _is_git_ancestor(remote_sha, local_sha):
+                log_warn(
+                    f"Local branch is AHEAD of '{remote_label}' ({remote_sha[:7]}). Run: git push origin {branch}"
+                )
+            elif _is_git_ancestor(local_sha, remote_sha):
+                log_warn(
+                    f"Local branch is BEHIND '{remote_label}' ({remote_sha[:7]}). Run: git pull origin {branch}"
+                )
             else:
-                log_pass("Git status checked.")
+                log_warn(
+                    f"Remote '{remote_label}' is at {remote_sha[:7]} while local HEAD is {local_sha[:7]} (behind or diverged). Run: git fetch && git status"
+                )
+        else:
+            log_warn(f"Could not query remote '{remote_label}' via git ls-remote.")
         return True
     except Exception as e:
         log_warn(f"Could not fully verify git remote: {e}")
@@ -157,6 +210,7 @@ def run_tests() -> bool:
         ["pytest", "-v", "backend/tests"],
         capture_output=True,
         text=True,
+        cwd=str(REPO_ROOT),
     )
     if result.returncode == 0:
         log_pass("All automated pytest test suites passed successfully.")
