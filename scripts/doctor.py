@@ -5,6 +5,7 @@ Runs diagnostics to verify if the development environment (WSL2, Python,
 dependencies, ports, git sync, and automated tests) is ready for work.
 """
 
+import argparse
 import importlib.metadata
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ BOLD = "\033[1m"
 
 REQUIRED_PACKAGES = [
     "fastapi",
+    "pydantic",
     "uvicorn",
     "httpx",
     "pytest",
@@ -222,7 +224,28 @@ def run_tests() -> bool:
         return False
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Chromaflow Environment & Readiness Doctor")
+    parser.add_argument(
+        "--versions",
+        action="store_true",
+        help="Check only Python version and required package versions (fast, offline, no tests).",
+    )
+    args = parser.parse_args(argv)
+
+    if args.versions:
+        print(f"{BLUE}{BOLD}=== Chromaflow Version & Dependency Check ==={RESET}")
+        checks = [
+            check_python_version(),
+            check_dependencies(),
+        ]
+        print(f"\n{BOLD}=== Zusammenfassung ==={RESET}")
+        if all(checks):
+            print(f"{GREEN}{BOLD}✔ Python- und Paketversionen sind vollständig.{RESET}\n")
+            return 0
+        print(f"{RED}{BOLD}✖ Python-Version oder Pflichtpakete fehlerhaft.{RESET}\n")
+        return 1
+
     print(f"{BLUE}{BOLD}=== Chromaflow Environment & Readiness Doctor ==={RESET}")
     checks = [
         check_os(),

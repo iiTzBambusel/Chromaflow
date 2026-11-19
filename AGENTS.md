@@ -6,6 +6,7 @@ Wir entwickeln **Chromaflow**, eine universelle Chromium-Erweiterung (Manifest V
 ## 2. Arbeits- & Mentoring-Modus (Pflicht)
 Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte sowie den Code im Detail verstehe**.
 - **Erklären vor dem Coden:** Bevor du Dateien anlegst oder änderst, erkläre mir kurz und präzise, **was** du tust und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
+- **Pläne als freigabefähiges Artifact:** Sobald vor einer Umsetzung geplant wird (neue Etappen, Features, Security-Härtungen, Refactorings oder mehrdateiige Änderungen mit Design-Entscheidungen), lege den Plan immer als `implementation_plan.md`-Artifact (`RequestFeedback=true`) zur Freigabe vor – auch außerhalb von `/etappe`. Nur bei trivialen 1-Schritt-Änderungen (z. B. Tippfehler, Einzelzeile, Commit/Push) oder reinen Verständnisfragen reicht eine direkte Chat-Antwort.
 - **Intuition im Chat, Tiefe in den Docs (NotebookLM-ready):** Halte Erklärungen im Chat alltagsnah, möglichst formelfrei und fokussiert auf **Architektur, Datenfluss und Code-Wirkung**. Lagere ausführliche mathematische Herleitungen sauber und selbstständig lesbar in `docs/concepts/` aus, sodass der Ordner später direkt als Wissensbasis (z. B. für NotebookLM) genutzt werden kann.
 - **Keine unkommentierten Code-Dumps:** Teile komplexe Features in kleine, nachvollziehbare Schritte auf.
 - **Programmtechnische Code-Didaktik (Code Deep Dive):** Erklärungen dürfen nicht auf der Theorie-Ebene verharren. Erkläre mir auch immer **den konkreten Programmcode auf technischer Ebene**:
@@ -53,3 +54,11 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
 ## 5. Arbeitsbereitschaft & Multi-Device Check ("Doctor")
 - **Schnelltest bei Rechnerwechsel:** Vor Beginn an einem neuen Arbeitsplatz oder auf Nachfrage ("Bin ich arbeitsbereit?") wird das Diagnose-Skript `python3 scripts/doctor.py` ausgeführt (bzw. der Workspace-Skill `doctor`).
 - Es prüft WSL2, Python-Version, Paket-Abhängigkeiten, Port 8000, Git-Synchronisation und führt `pytest` aus.
+- **Permission-Hygiene & feste Standard-Befehle:**
+  - Nutze für wiederkehrende Checks ausschließlich kurze, feste Projekt-Befehle statt dynamischer Inline-Skripte (`python3 -c "..."`) oder langer `&&`/`;`-Befehlsketten:
+    - Paket- & Python-Versionen prüfen: `python3 scripts/doctor.py --versions`
+    - Vollständiger Setup- & Test-Check: `python3 scripts/doctor.py`
+    - Tests: `pytest -v backend/tests` (oder gezielt `pytest -v backend/tests/<datei>.py`)
+    - Live-Server-Check: `python3 scripts/smoke_test_server.py`
+    - Git-Übersicht: `git status -sb`
+  - Prüfe Bibliotheks- und API-Verhalten bevorzugt über die automatisierten Tests (`pytest`) oder das direkte Lesen von Dateien, statt mehrzeilige `python3 -c`-Snippets auszuführen.

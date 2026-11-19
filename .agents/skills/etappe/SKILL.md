@@ -15,7 +15,7 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
 
 1. **Nächste Etappe identifizieren:**
    - Lies `docs/PROJECT_PLAN.md` und suche den ersten unerledigten Punkt (`- [ ]`).
-   - Prüfe, welche neuen Python- oder Browser-Abhängigkeiten nötig sind.
+   - Prüfe installierte Python- und Paket-Versionen bei Bedarf über `python3 scripts/doctor.py --versions` (keine Ad-hoc-`python3 -c`-Befehle) und kläre, ob neue Python- oder Browser-Abhängigkeiten nötig sind.
 
 2. **Didaktik vorab (Pflicht laut AGENTS.md):**
    - Erkläre dem Nutzer kurz und präzise *was* gebaut wird, *warum* und welche Design-Entscheidungen anstehen, bevor Dateien erstellt oder geändert werden.
@@ -23,7 +23,7 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
    - Teile größere Etappen in kleine, nachvollziehbare Schritte auf.
 
 3. **Implementierung & Absicherung:**
-   - Vor neuen Bibliotheks-Features (z. B. `librosa`, Browser-APIs) kurz die real installierten Signaturen/Verfügbarkeiten prüfen, statt auf veraltete API-Namen zu vertrauen.
+   - Neue Bibliotheks-Features (z. B. `librosa`, FastAPI, Browser-APIs) über `python3 scripts/doctor.py --versions`, Quellcode-Inspektion oder gezielte `pytest`-Tests verifizieren – keine mehrzeiligen Ad-hoc-`python3 -c`-Snippets ausführen.
    - Bei DSP-Modulen: Parameter frühzeitig gegen synthetische Signale (`backend/synth.py`) und automatisierte Tests validieren.
    - Bei neuen ausführbaren Skripten/Entry-Points: direkten Aufruf via `python3 <datei>.py` ohne `PYTHONPATH=.` absichern (Subprocess-Test aus `/tmp`).
 

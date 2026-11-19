@@ -18,6 +18,10 @@ Dieser Skill führt eine vollständige Systemdiagnose durch, um sicherzustellen,
    ```bash
    python3 scripts/doctor.py
    ```
+   Für eine reine, sofortige Prüfung von Python- und Paketversionen ohne Git-/Testlauf nutze:
+   ```bash
+   python3 scripts/doctor.py --versions
+   ```
    Bei Rückfragen zum vollständigen Test-Detailgrad zusätzlich `pytest -v backend/tests` ausführen bzw. den Stand der nächsten offenen Etappe in `docs/PROJECT_PLAN.md` nachsehen.
 
 2. **Ergebnis analysieren:**

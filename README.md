@@ -36,6 +36,8 @@ pip install fastapi uvicorn httpx pytest numpy python-multipart librosa scipy --
 Vor dem Arbeiten oder nach einem Rechnerwechsel kann mit folgendem Skript das gesamte Setup (WSL2, Python >= 3.10, installierte Pakete, Port 8000, Git-Synchronisation und Tests) validiert werden:
 ```bash
 python3 scripts/doctor.py
+# Nur Python- & Paketversionen schnell prüfen (ohne Git/Tests):
+python3 scripts/doctor.py --versions
 ```
 
 ### 3. Backend starten
