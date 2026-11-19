@@ -73,10 +73,12 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
   - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM u. a.) ([test_tempo_detector.py](backend/tests/test_tempo_detector.py)).
   - Konzept-Dokument: [04_dsp_tempo_onset_autocorrelation.md](docs/concepts/04_dsp_tempo_onset_autocorrelation.md).
 
-- [ ] **Etappe 1.5: Vereinheitlichter Analyse-Endpunkt & Pufferlogik** *(ca. 35 Min.)*
-  - Vollständige Verknüpfung von Key & BPM in `POST /api/analyze`.
-  - JSON-Schnittstellenvertrag: `{ "bpm": 128.0, "key": "A Minor", "confidence": 0.88, "duration": 5.0 }`.
-  - Vollständige Backend-Integrationstests.
+- [x] **Etappe 1.5: Vereinheitlichter Analyse-Endpunkt & Pufferlogik** *(ca. 35 Min.)*
+  - Vereinheitlichte DSP-Fassade ([analyzer.py](backend/dsp/analyzer.py)), Sliding-Window-Ringpuffer & Session-Manager ([buffer.py](backend/buffer.py)) sowie Pydantic-Verträge ([schemas.py](backend/schemas.py)).
+  - Vollständige Verknüpfung von Key & BPM in `POST /api/analyze` (inkl. `session_id`, `reset`, `DELETE /api/sessions/{session_id}` und `asyncio.to_thread`).
+  - JSON-Schnittstellenvertrag: `status` (`"ok"`, `"buffering"`, `"silent"`), `bpm`, `key`, `confidence`, `duration` sowie `key_confidence`, `bpm_confidence`, `sample_rate`, `session_id`.
+  - Ringpuffer-Unit-Tests ([test_buffer.py](backend/tests/test_buffer.py)) & Backend-Integrationstests ([test_analyze_integration.py](backend/tests/test_analyze_integration.py)).
+  - Konzept-Dokument: [05_unified_pipeline_and_ring_buffer.md](docs/concepts/05_unified_pipeline_and_ring_buffer.md).
 
 ---
 

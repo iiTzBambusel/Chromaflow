@@ -19,6 +19,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 - [Konzept 02: Digitale Audio-Grundlagen & PCM](docs/concepts/02_digital_audio_pcm_basics.md) – Sampling (Nyquist-Shannon), Bittiefe (Int16 vs. Float32), WAV/RIFF-Container und Mono-Downmixing.
 - [Konzept 03: Fourier-Transformation, Chromagramme & Key Detection](docs/concepts/03_dsp_fourier_chroma_key.md) – STFT, 12-Klassen-Chromagramm, Temperley/Krumhansl-Schmuckler Key-Profile und zentrierte Kosinus-Ähnlichkeit.
 - [Konzept 04: Tempo- & BPM-Erkennung (Onset-Envelope & Autokorrelation)](docs/concepts/04_dsp_tempo_onset_autocorrelation.md) – Transienten-Erkennung (SuperFlux), zentrierte Autokorrelation, Log-Normal-Tempo-Prior und parabolische Peak-Interpolation.
+- [Konzept 05: Vereinheitlichte Analyse-Pipeline, Ringpuffer & Non-Blocking ASGI](docs/concepts/05_unified_pipeline_and_ring_buffer.md) – Analyse-Fassade (`ok`/`buffering`/`silent`), Sliding-Window-Ringpuffer, Session-Lifecycle (TTL/LRU) und `asyncio.to_thread`.
 
 ---
 
@@ -53,6 +54,7 @@ pytest -v backend/tests
 | Methode | Pfad | Beschreibung | Beispiel-Antwort |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Server-Status und Healthcheck | `{"status": "ok", "service": "chromaflow-backend"}` |
-| `POST` | `/api/analyze` | Empfang und Validierung von WAV-Audio-Chunks (Multipart oder Raw-Bytes) | `{"status": "success", "sample_rate": 44100, "channels": 1, "duration_sec": 1.5, "num_samples": 66150}` |
+| `POST` | `/api/analyze` | Tonart- & Tempoanalyse von WAV-Chunks (Multipart oder Raw-Bytes; optional `?session_id=<id>&reset=false` für 10s-Ringpuffer) | `{"status": "ok", "bpm": 128.21, "key": "A Minor", "confidence": 0.7412, "duration": 5.0, "key_confidence": 0.7287, "bpm_confidence": 0.7537, "sample_rate": 44100, "session_id": null}` |
+| `DELETE` | `/api/sessions/{session_id}` | Löscht den Ringpuffer einer aktiven Streaming-Session | `{"status": "cleared", "session_id": "tab-1"}` |
 
 

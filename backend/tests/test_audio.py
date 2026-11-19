@@ -154,10 +154,14 @@ class TestAnalyzeEndpoint:
         )
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "success"
+        assert data["status"] == "buffering"
+        assert data["bpm"] is None
+        assert data["bpm_confidence"] == 0.0
+        assert data["key"] is not None
+        assert data["duration"] == 1.5
         assert data["sample_rate"] == 44100
-        assert data["duration_sec"] == 1.5
-        assert data["num_samples"] == 66150
+        assert data["session_id"] is None
+        assert 0.0 <= data["confidence"] <= 1.0
 
     def test_analyze_raw_binary_body_success(self):
         audio = generate_sine_wave(440.0, duration_sec=0.8, sample_rate=44100)
@@ -170,9 +174,10 @@ class TestAnalyzeEndpoint:
         )
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "success"
+        assert data["status"] == "buffering"
+        assert data["bpm"] is None
+        assert data["duration"] == 0.8
         assert data["sample_rate"] == 44100
-        assert data["duration_sec"] == 0.8
 
     def test_analyze_empty_request_returns_400(self):
         response = client.post("/api/analyze", content=b"")
