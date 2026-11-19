@@ -18,6 +18,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 - [Konzept 01: Networking, ASGI & CORS](docs/concepts/01_networking_asgi_cors.md) – WSGI vs. ASGI (Uvicorn), WSL2-Netzwerkbrücke (`0.0.0.0`) und Cross-Origin Resource Sharing.
 - [Konzept 02: Digitale Audio-Grundlagen & PCM](docs/concepts/02_digital_audio_pcm_basics.md) – Sampling (Nyquist-Shannon), Bittiefe (Int16 vs. Float32), WAV/RIFF-Container und Mono-Downmixing.
 - [Konzept 03: Fourier-Transformation, Chromagramme & Key Detection](docs/concepts/03_dsp_fourier_chroma_key.md) – STFT, 12-Klassen-Chromagramm, Temperley/Krumhansl-Schmuckler Key-Profile und zentrierte Kosinus-Ähnlichkeit.
+- [Konzept 04: Tempo- & BPM-Erkennung (Onset-Envelope & Autokorrelation)](docs/concepts/04_dsp_tempo_onset_autocorrelation.md) – Transienten-Erkennung (SuperFlux), zentrierte Autokorrelation, Log-Normal-Tempo-Prior und parabolische Peak-Interpolation.
 
 ---
 

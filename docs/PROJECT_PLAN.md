@@ -66,12 +66,12 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
   - Tests mit synthetischen Akkorden ([test_key_detector.py](backend/tests/test_key_detector.py)).
   - Konzept-Dokument: [03_dsp_fourier_chroma_key.md](docs/concepts/03_dsp_fourier_chroma_key.md).
 
-- [ ] **Etappe 1.4: DSP Tempo & BPM Detection** *(ca. 45 Min.)*
-  - Didaktik: Onset-Strength-Envelope, Transienten-Erkennung, Autokorrelation über Zeitfenster.
-  - Modul `backend/dsp/tempo_detector.py`.
-  - BPM-Erkennung für Audioschnitte (5–10s Fenster).
-  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM).
-  - Konzept-Dokument: `04_dsp_tempo_onset_autocorrelation.md`.
+- [x] **Etappe 1.4: DSP Tempo & BPM Detection** *(ca. 45 Min.)*
+  - Didaktik: Onset-Strength-Envelope (SuperFlux), Transienten-Erkennung, zentrierte Autokorrelation, Log-Normal-Tempo-Prior & parabolische Interpolation.
+  - Modul [tempo_detector.py](backend/dsp/tempo_detector.py).
+  - BPM-Erkennung für Audioschnitte (5–10s Fenster, mind. 2s).
+  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM u. a.) ([test_tempo_detector.py](backend/tests/test_tempo_detector.py)).
+  - Konzept-Dokument: [04_dsp_tempo_onset_autocorrelation.md](docs/concepts/04_dsp_tempo_onset_autocorrelation.md).
 
 - [ ] **Etappe 1.5: Vereinheitlichter Analyse-Endpunkt & Pufferlogik** *(ca. 35 Min.)*
   - Vollständige Verknüpfung von Key & BPM in `POST /api/analyze`.

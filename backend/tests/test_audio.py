@@ -9,7 +9,12 @@ from backend.audio import (
     parse_wav_bytes,
 )
 from backend.main import app
-from backend.synth import generate_chord, generate_sine_wave, to_wav_bytes
+from backend.synth import (
+    generate_chord,
+    generate_click_track,
+    generate_sine_wave,
+    to_wav_bytes,
+)
 
 client = TestClient(app)
 
@@ -51,6 +56,39 @@ class TestAudioSynthesis:
         wav_stereo = to_wav_bytes(audio, sample_rate=44100, num_channels=2)
         assert wav_stereo.startswith(b"RIFF")
         assert len(wav_stereo) > len(wav_mono)
+
+    def test_click_track_generation_and_beat_spacing(self):
+        sr = 44100
+        duration = 2.0
+        clicks = generate_click_track(bpm=120.0, duration_sec=duration, sample_rate=sr, amplitude=0.8)
+
+        assert isinstance(clicks, np.ndarray)
+        assert clicks.dtype == np.float32
+        assert len(clicks) == int(duration * sr)
+        assert np.max(clicks) <= 1.0
+        assert np.min(clicks) >= -1.0
+
+        # At 120 BPM (0.5s beat interval), energy peaks appear at 0.0s, 0.5s, 1.0s, 1.5s
+        window = int(0.03 * sr)
+        for beat_time in (0.0, 0.5, 1.0, 1.5):
+            idx = int(beat_time * sr)
+            assert np.max(np.abs(clicks[idx : idx + window])) > 0.7
+
+        # Silence between clicks (e.g. around 0.25s)
+        mid_idx = int(0.25 * sr)
+        assert np.max(np.abs(clicks[mid_idx : mid_idx + window])) == 0.0
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"bpm": 0.0, "duration_sec": 2.0},
+            {"bpm": 120.0, "duration_sec": -1.0},
+            {"bpm": 120.0, "duration_sec": 2.0, "amplitude": 1.5},
+        ],
+    )
+    def test_click_track_rejects_invalid_params(self, kwargs: dict):
+        with pytest.raises(ValueError):
+            generate_click_track(**kwargs)
 
 
 class TestAudioParsing:

@@ -61,6 +61,72 @@ def generate_chord(
     return signal.astype(np.float32)
 
 
+def generate_click_track(
+    bpm: float,
+    duration_sec: float,
+    sample_rate: int = 44100,
+    click_freq_hz: float = 1000.0,
+    click_duration_sec: float = 0.025,
+    amplitude: float = 0.8,
+) -> np.ndarray:
+    """Generates a deterministic percussive metronome click track at an exact BPM.
+
+    Args:
+        bpm: Tempo in beats per minute (must be positive).
+        duration_sec: Total signal duration in seconds (must be positive).
+        sample_rate: Sampling frequency in Hz (default: 44100).
+        click_freq_hz: Carrier frequency of each click burst in Hz.
+        click_duration_sec: Length of each decaying click impulse in seconds.
+        amplitude: Peak amplitude in range [0.0, 1.0].
+
+    Returns:
+        1D NumPy array with dtype=np.float32 and values clipped to [-1.0, 1.0].
+    """
+    if bpm <= 0:
+        raise ValueError(f"BPM must be positive, got {bpm}.")
+    if duration_sec <= 0:
+        raise ValueError(f"Duration must be positive, got {duration_sec}.")
+    if sample_rate <= 0:
+        raise ValueError(f"Sample rate must be positive, got {sample_rate}.")
+    if click_freq_hz <= 0:
+        raise ValueError(f"Click frequency must be positive, got {click_freq_hz}.")
+    if click_duration_sec <= 0:
+        raise ValueError(f"Click duration must be positive, got {click_duration_sec}.")
+    if not (0.0 <= amplitude <= 1.0):
+        raise ValueError(f"Amplitude must be in [0.0, 1.0], got {amplitude}.")
+
+    total_samples = int(duration_sec * sample_rate)
+    signal = np.zeros(total_samples, dtype=np.float32)
+
+    click_len = max(1, int(click_duration_sec * sample_rate))
+    t_click = np.arange(click_len, dtype=np.float32) / float(sample_rate)
+    decay_tau = click_duration_sec / 4.0
+    click = np.sin(2.0 * np.pi * click_freq_hz * t_click, dtype=np.float32) * np.exp(
+        -t_click / decay_tau, dtype=np.float32
+    )
+
+    peak = float(np.max(np.abs(click)))
+    if peak > 0.0:
+        click = (click / peak) * amplitude
+    else:
+        click[0] = amplitude
+
+    beat_interval_sec = 60.0 / float(bpm)
+    beat_idx = 0
+    while True:
+        beat_time = beat_idx * beat_interval_sec
+        if beat_time >= duration_sec:
+            break
+        start_idx = int(round(beat_time * sample_rate))
+        if start_idx >= total_samples:
+            break
+        end_idx = min(start_idx + click_len, total_samples)
+        signal[start_idx:end_idx] += click[: end_idx - start_idx]
+        beat_idx += 1
+
+    return np.clip(signal, -1.0, 1.0).astype(np.float32)
+
+
 def to_wav_bytes(
     audio: np.ndarray,
     sample_rate: int = 44100,
