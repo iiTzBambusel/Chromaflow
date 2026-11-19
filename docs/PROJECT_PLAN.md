@@ -80,13 +80,19 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
   - Ringpuffer-Unit-Tests ([test_buffer.py](backend/tests/test_buffer.py)) & Backend-Integrationstests ([test_analyze_integration.py](backend/tests/test_analyze_integration.py)).
   - Konzept-Dokument: [05_unified_pipeline_and_ring_buffer.md](docs/concepts/05_unified_pipeline_and_ring_buffer.md).
 
+- [x] **Etappe 1.6: Backend-Basishärtung & Security-Checkliste** *(ca. 25 Min.)*
+  - CORS-Restriktion (nur `localhost:8000` & gültige `chrome-extension://`-IDs, `allow_credentials=False`) sowie aktiver Cross-Origin-Guard (`403`) in [main.py](backend/main.py).
+  - Gestreamtes `10 MiB`-Upload-Limit (`HTTP 413`), Concurrency-Limit (`asyncio.Semaphore(4)`), Security-Header (`nosniff`, `no-store`) und `CHROMAFLOW_RELOAD`-Flag.
+  - Gehärteter WAV-Parser in [audio.py](backend/audio.py) (Header-Prüfung vor `readframes`, Frame-Alignment-Checks, `MAX_DURATION_SEC = 30.0`).
+  - Security-Regressionstests ([test_security.py](backend/tests/test_security.py)) & 3-Stufen-Sicherheitsplan ([SECURITY.md](docs/SECURITY.md)).
+
 ---
 
 ### Phase 2: Frontend (Chromium Manifest V3 Extension)
 Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an das lokale WSL2-Backend.
 
 - [ ] **Etappe 2.1: Extension Skeleton & Manifest V3** *(ca. 30 Min.)*
-  - Manifest V3 Architektur (Permissions `tabCapture`, `offscreen`, `storage`).
+  - Manifest V3 Architektur (Permissions `tabCapture`, `offscreen`, `storage`; Security: minimale `host_permissions` nur für `http://localhost:8000/*`).
   - Basis Service Worker (`background.js`) und Popup (`popup.html`).
   - Statusanzeige: Verbindung zu `http://localhost:8000/health`.
 
@@ -97,11 +103,11 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 - [ ] **Etappe 2.3: Audio-Sampling, Pufferung & Dispatcher** *(ca. 45 Min.)*
   - Sliding-Window Pufferung (z. B. 5 Sekunden Fenster).
-  - Senden von Audiodaten an `POST /api/analyze`.
-  - Robuste Fehlerbehandlung und Reconnect-Logik.
+  - Senden von Audiodaten an `POST /api/analyze` (Security: zufällige `session_id` via `crypto.randomUUID()`).
+  - Robuste Fehlerbehandlung (inkl. HTTP 400/403/413) und Reconnect-Logik.
 
 - [ ] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 40 Min.)*
-  - UI-Design mit BPM-Anzeige, Tonart-Badge und Konfidenzwert.
+  - UI-Design mit BPM-Anzeige, Tonart-Badge und Konfidenzwert (Security: XSS-sicheres Rendering via `textContent`).
   - Takt-Pulsieren & Start/Stop-Steuerung.
   - Persistenter Status via `chrome.storage.local`.
 
@@ -115,4 +121,5 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 - [ ] **Etappe 3.2: Finale Dokumentation & Release-Check** *(ca. 30 Min.)*
   - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
+  - Finales Security-Hardening & Audit-Gate ([SECURITY.md](docs/SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check).
   - Finaler Testlauf aller Testsuiten.

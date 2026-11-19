@@ -1,6 +1,8 @@
 import asyncio
 import os
+import re
 import sys
+import weakref
 from pathlib import Path
 from typing import Optional
 
@@ -9,8 +11,9 @@ PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.audio import AudioValidationError, parse_wav_bytes
 from backend.buffer import (
@@ -21,22 +24,139 @@ from backend.buffer import (
 from backend.dsp import AudioAnalysisError, analyze_audio_samples
 from backend.schemas import AnalyzeResponse, HealthResponse, SessionResetResponse
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap per audio chunk
+MULTIPART_OVERHEAD_BYTES = 64 * 1024  # 64 KiB allowance for multipart headers/boundaries
+READ_CHUNK_SIZE = 64 * 1024
+MAX_CONCURRENT_ANALYSES = 4
+
+ALLOWED_ORIGINS = ("http://localhost:8000", "http://127.0.0.1:8000")
+ALLOWED_ORIGIN_REGEX = r"^chrome-extension://[a-p]{32}$"
+_ALLOWED_ORIGIN_PATTERN = re.compile(ALLOWED_ORIGIN_REGEX)
+MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
 app = FastAPI(
     title="Chromaflow Audio Engine",
     description="Backend audio analysis service for Chromaflow browser extension",
     version="0.1.0",
 )
 
-# Enable CORS for communication with Chromium extensions
+buffer_manager = AudioBufferManager()
+_analysis_semaphores: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+
+
+def _is_allowed_origin(origin: str) -> bool:
+    """Checks whether an HTTP Origin belongs to the local server or a Chromium extension."""
+    return origin in ALLOWED_ORIGINS or bool(_ALLOWED_ORIGIN_PATTERN.fullmatch(origin))
+
+
+def _apply_security_headers(response: Response) -> Response:
+    """Adds baseline HTTP hardening headers to API responses."""
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _get_analysis_semaphore() -> asyncio.Semaphore:
+    """Returns a concurrency-limiting semaphore bound to the active event loop."""
+    loop = asyncio.get_running_loop()
+    sem = _analysis_semaphores.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(MAX_CONCURRENT_ANALYSES)
+        _analysis_semaphores[loop] = sem
+    return sem
+
+
+async def _read_limited_upload(
+    file: Optional[UploadFile],
+    request: Request,
+    max_bytes: Optional[int] = None,
+) -> bytes:
+    """Reads an uploaded file or raw body incrementally while enforcing a byte limit."""
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    buf = bytearray()
+
+    if file is not None:
+        while True:
+            chunk = await file.read(READ_CHUNK_SIZE)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > limit:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Audio payload too large. Maximum allowed size is {limit} bytes.",
+                )
+    else:
+        async for chunk in request.stream():
+            buf.extend(chunk)
+            if len(buf) > limit:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Audio payload too large. Maximum allowed size is {limit} bytes.",
+                )
+
+    return bytes(buf)
+
+
+# Register security_middleware before CORSMiddleware so CORS runs as the outer layer
+@app.middleware("http")
+async def security_middleware(request: Request, call_next) -> Response:
+    """Enforces cross-origin mutation blocking, upload bounds, and security headers."""
+    origin = request.headers.get("origin")
+    if request.method in MUTATING_METHODS and origin is not None and not _is_allowed_origin(origin):
+        return _apply_security_headers(
+            JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={"detail": "Origin not allowed."},
+            )
+        )
+
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            parsed_length = int(content_length)
+        except ValueError:
+            return _apply_security_headers(
+                JSONResponse(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    content={"detail": "Invalid Content-Length header."},
+                )
+            )
+        if parsed_length < 0:
+            return _apply_security_headers(
+                JSONResponse(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    content={"detail": "Invalid Content-Length header."},
+                )
+            )
+        if parsed_length > MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES:
+            return _apply_security_headers(
+                JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={
+                        "detail": (
+                            f"Request payload too large. Maximum allowed size is "
+                            f"{MAX_UPLOAD_BYTES} bytes."
+                        )
+                    },
+                )
+            )
+
+    response = await call_next(request)
+    return _apply_security_headers(response)
+
+
+# Restrict CORS to local docs and Chromium extensions without credentials
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=list(ALLOWED_ORIGINS),
+    allow_origin_regex=ALLOWED_ORIGIN_REGEX,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Chromaflow-Token"],
 )
-
-buffer_manager = AudioBufferManager()
 
 
 def _run_analysis_pipeline(
@@ -96,10 +216,7 @@ async def analyze_audio(
     ),
 ) -> AnalyzeResponse:
     """Analyzes uploaded or raw WAV audio chunks for BPM and musical key."""
-    if file is not None:
-        raw_bytes = await file.read()
-    else:
-        raw_bytes = await request.body()
+    raw_bytes = await _read_limited_upload(file, request)
 
     if not raw_bytes:
         raise HTTPException(
@@ -108,12 +225,13 @@ async def analyze_audio(
         )
 
     try:
-        return await asyncio.to_thread(
-            _run_analysis_pipeline,
-            raw_bytes,
-            session_id,
-            reset,
-        )
+        async with _get_analysis_semaphore():
+            return await asyncio.to_thread(
+                _run_analysis_pipeline,
+                raw_bytes,
+                session_id,
+                reset,
+            )
     except (AudioValidationError, SessionValidationError, AudioAnalysisError) as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -153,4 +271,10 @@ if __name__ == "__main__":
             else PROJECT_ROOT
         )
 
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)
+    reload_enabled = os.environ.get("CHROMAFLOW_RELOAD", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=reload_enabled)

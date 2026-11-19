@@ -2,9 +2,10 @@
 """Live dual-startup smoke test for the Chromaflow FastAPI backend.
 
 Starts the backend sequentially via both documented entry points (Uvicorn CLI
-and `python3 backend/main.py` without PYTHONPATH), verifies GET /health returns
-HTTP 200 with the expected JSON payload, shuts down each process group cleanly,
-and asserts that port 8000 is released afterwards.
+and `python3 backend/main.py` without PYTHONPATH), verifies GET /health,
+executes a live POST /api/analyze request with synthetic audio + valid extension
+Origin, verifies that untrusted cross-origin POST requests are blocked (HTTP 403),
+shuts down each process group cleanly, and asserts port 8000 is released.
 """
 
 import json
@@ -22,9 +23,28 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if not (REPO_ROOT / "backend" / "main.py").is_file():
     raise RuntimeError(f"Could not locate Chromaflow backend/main.py under {REPO_ROOT}")
 
-HEALTH_URL = "http://127.0.0.1:8000/health"
-EXPECTED_PAYLOAD = {"status": "ok", "service": "chromaflow-backend"}
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import numpy as np
+from backend.synth import generate_chord, generate_click_track, to_wav_bytes
+
+BASE_URL = "http://127.0.0.1:8000"
+HEALTH_URL = f"{BASE_URL}/health"
+ANALYZE_URL = f"{BASE_URL}/api/analyze"
+EXPECTED_HEALTH = {"status": "ok", "service": "chromaflow-backend"}
+VALID_EXT_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+EVIL_ORIGIN = "https://evil.example"
 PORT = 8000
+
+
+def _build_smoke_wav() -> bytes:
+    """Builds a deterministic 5s A Minor + 128 BPM WAV payload for live testing."""
+    sr = 44100
+    chord = generate_chord([220.00, 261.63, 329.63], duration_sec=5.0, sample_rate=sr, amplitude=0.6)
+    clicks = generate_click_track(bpm=128.0, duration_sec=5.0, sample_rate=sr, amplitude=0.35)
+    mixed = np.clip(chord + clicks, -1.0, 1.0).astype(np.float32)
+    return to_wav_bytes(mixed, sample_rate=sr)
 
 
 def is_port_free(port: int = PORT) -> bool:
@@ -64,8 +84,69 @@ def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
         pass
 
 
-def smoke_test_command(label: str, cmd: list[str]) -> None:
-    """Starts the server with cmd, checks /health, and verifies clean shutdown."""
+def _verify_live_analyze_and_security(label: str, wav_bytes: bytes) -> None:
+    """Verifies live DSP analysis (HTTP 200) and cross-origin blocking (HTTP 403)."""
+    req_ok = urllib.request.Request(
+        ANALYZE_URL,
+        data=wav_bytes,
+        method="POST",
+        headers={
+            "Content-Type": "audio/wav",
+            "Origin": VALID_EXT_ORIGIN,
+        },
+    )
+    with urllib.request.urlopen(req_ok, timeout=10.0) as resp:
+        if resp.status != 200:
+            raise AssertionError(f"{label}: expected HTTP 200 from /api/analyze, got {resp.status}")
+        payload = json.loads(resp.read().decode("utf-8"))
+        acao = resp.headers.get("access-control-allow-origin")
+        nosniff = resp.headers.get("x-content-type-options")
+
+    if payload.get("status") != "ok":
+        raise AssertionError(f"{label}: unexpected status in /api/analyze: {payload}")
+    if payload.get("key") != "A Minor":
+        raise AssertionError(f"{label}: expected key 'A Minor', got {payload}")
+    bpm = payload.get("bpm")
+    if bpm is None or abs(bpm - 128.0) > 1.5:
+        raise AssertionError(f"{label}: expected bpm ~128.0, got {payload}")
+    if payload.get("duration") != 5.0:
+        raise AssertionError(f"{label}: expected duration 5.0, got {payload}")
+    if acao != VALID_EXT_ORIGIN:
+        raise AssertionError(f"{label}: expected ACAO={VALID_EXT_ORIGIN!r}, got {acao!r}")
+    if nosniff != "nosniff":
+        raise AssertionError(f"{label}: expected X-Content-Type-Options='nosniff', got {nosniff!r}")
+
+    print(
+        f"✔ {label} (/api/analyze): HTTP 200, key={payload['key']}, "
+        f"bpm={payload['bpm']}, duration={payload['duration']}"
+    )
+
+    req_evil = urllib.request.Request(
+        ANALYZE_URL,
+        data=wav_bytes[:512],
+        method="POST",
+        headers={
+            "Content-Type": "audio/wav",
+            "Origin": EVIL_ORIGIN,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req_evil, timeout=5.0) as resp:
+            raise AssertionError(
+                f"{label}: expected HTTP 403 for untrusted Origin {EVIL_ORIGIN}, got {resp.status}"
+            )
+    except urllib.error.HTTPError as exc:
+        if exc.code != 403:
+            raise AssertionError(
+                f"{label}: expected HTTP 403 for untrusted Origin {EVIL_ORIGIN}, got {exc.code}"
+            ) from exc
+        exc.close()
+
+    print(f"✔ {label} (Cross-Origin Guard): HTTP 403 blocked Origin={EVIL_ORIGIN}")
+
+
+def smoke_test_command(label: str, cmd: list[str], wav_bytes: bytes) -> None:
+    """Starts the server with cmd, checks /health, /api/analyze, CORS guard, and shutdown."""
     if not is_port_free(PORT):
         raise RuntimeError(f"{label}: Port {PORT} is already occupied before starting.")
 
@@ -97,11 +178,12 @@ def smoke_test_command(label: str, cmd: list[str]) -> None:
                 with urllib.request.urlopen(HEALTH_URL, timeout=1.0) as resp:
                     if resp.status == 200:
                         payload = json.loads(resp.read().decode("utf-8"))
-                        if payload != EXPECTED_PAYLOAD:
+                        if payload != EXPECTED_HEALTH:
                             raise AssertionError(
                                 f"{label}: unexpected /health payload: {payload}"
                             )
-                        print(f"✔ {label}: HTTP {resp.status}, payload={payload}")
+                        print(f"✔ {label} (/health): HTTP {resp.status}, payload={payload}")
+                        _verify_live_analyze_and_security(label, wav_bytes)
                         return
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
                 last_error = exc
@@ -119,6 +201,7 @@ def smoke_test_command(label: str, cmd: list[str]) -> None:
 
 def main() -> int:
     """Runs the dual-startup live server smoke test."""
+    wav_bytes = _build_smoke_wav()
     commands = [
         (
             "Uvicorn CLI (--reload)",
@@ -132,7 +215,7 @@ def main() -> int:
 
     try:
         for label, cmd in commands:
-            smoke_test_command(label, cmd)
+            smoke_test_command(label, cmd, wav_bytes)
         print(f"✔ Port {PORT} is free after smoke tests.")
         return 0
     except Exception as exc:

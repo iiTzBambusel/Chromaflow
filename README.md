@@ -8,6 +8,7 @@ Real-time audio analysis browser extension (BPM, musical key & metadata) powered
 
 Der detaillierte Umsetzungsplan in 30–45-Minuten-Etappen inklusive aktuellem Fortschritt ist hier hinterlegt:
 - [Projekt- und Phasenplan](docs/PROJECT_PLAN.md)
+- [Sicherheitskonzept & 3-Stufen-Checkliste](docs/SECURITY.md)
 
 ---
 
@@ -40,10 +41,12 @@ python3 scripts/doctor.py
 ### 3. Backend starten
 ```bash
 uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
-# oder direkt:
+# oder direkt (ohne Auto-Reload z. B. mit CHROMAFLOW_RELOAD=false):
 python3 backend/main.py
 ```
 Das Backend ist nun unter `http://localhost:8000` sowohl in WSL2 als auch im Windows-Browser erreichbar.
+
+> **Sicherheitshinweise:** Das Backend akzeptiert standardmäßig nur Anfragen von `localhost:8000` und `chrome-extension://`-Origins (ohne Credentials), blockiert fremde schreibende Cross-Origin-Requests (`HTTP 403`) und begrenzt Uploads auf **10 MiB** (`HTTP 413`) sowie Audio-Clips auf **30 s**. Details in [SECURITY.md](docs/SECURITY.md).
 
 ### 4. Tests ausführen
 ```bash
