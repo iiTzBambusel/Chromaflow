@@ -22,6 +22,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 - [Konzept 04: Tempo- & BPM-Erkennung (Onset-Envelope & Autokorrelation)](docs/concepts/04_dsp_tempo_onset_autocorrelation.md) – Transienten-Erkennung (SuperFlux), zentrierte Autokorrelation, Log-Normal-Tempo-Prior und parabolische Peak-Interpolation.
 - [Konzept 05: Vereinheitlichte Analyse-Pipeline, Ringpuffer & Non-Blocking ASGI](docs/concepts/05_unified_pipeline_and_ring_buffer.md) – Analyse-Fassade (`ok`/`buffering`/`silent`), Sliding-Window-Ringpuffer, Session-Lifecycle (TTL/LRU) und `asyncio.to_thread`.
 - [Konzept 06: Chromium Manifest V3 Architektur, Service Worker & Security by Design](docs/concepts/06_manifest_v3_architecture.md) – Ephemerer Service Worker, `chrome.runtime.onMessage`-Muster, `AbortController`, XSS-sicheres DOM-Rendering und Playwright-Chromium-E2E-Tests.
+- [Konzept 07: Offscreen Documents, Tab-Audio-Capture & Web Audio Passthrough](docs/concepts/07_offscreen_tab_capture_passthrough.md) – `chrome.offscreen` (`Reason.USER_MEDIA`) mit Concurrency-Lock, synchrones `chrome.tabCapture.getMediaStreamId()`, Web-Audio-Passthrough (`AudioDestinationNode`) und Lifecycle-Reconciliation.
 
 ---
 
@@ -82,6 +83,7 @@ Die Manifest-V3-Erweiterung liegt ohne Build-Schritt unter [`extension/`](extens
    ```text
    \\wsl.localhost\Ubuntu\home\<user>\<pfad-zu>\Chromaflow\extension
    ```
-4. Öffne das Chromaflow-Popup in der Toolbar:
-   - **Toolbar-Badge:** `OK` (grün = Backend erreichbar), `OFF` (rot = Backend offline/Timeout), `ERR` (orange = falscher Server/Vertragsfehler).
-   - **Popup-Anzeige:** Status-Badge, Ziel-Endpunkt (`http://localhost:8000/health`), Service-Name (`chromaflow-backend`), Latenz in `ms`, Uhrzeit des letzten Checks und **„Erneut prüfen“**-Button.
+4. Öffne das Chromaflow-Popup in der Toolbar auf einem Tab mit Audio (z. B. YouTube oder SoundCloud):
+   - **Toolbar-Badge:** `LIVE` (indigo = aktives Tab-Audio-Capture), sonst Health-Status: `OK` (grün = Backend erreichbar), `OFF` (rot = Backend offline/Timeout), `ERR` (orange = falscher Server/Vertragsfehler).
+   - **Backend-Health-Anzeige:** Status-Badge, Ziel-Endpunkt (`http://localhost:8000/health`), Service-Name (`chromaflow-backend`), Latenz in `ms`, Uhrzeit des letzten Checks und **„Erneut prüfen“**-Button.
+   - **Tab-Audio Capture & Passthrough:** Status-Badge (`Inaktiv` / `Aktiv`), Quell-Tab, Sample-Rate & Kanäle, Passthrough-Status (`Aktiv (Hörbar)`) sowie Button **„Tab-Audio starten“** / **„Capture stoppen“**. Das Audio läuft im unsichtbaren Offscreen-Dokument weiter, auch wenn das Popup geschlossen wird.

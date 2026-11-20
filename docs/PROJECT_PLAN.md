@@ -98,10 +98,12 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
   - Statische/Vertrags-Tests ([test_manifest.py](tests/extension/test_manifest.py)) & echte Chromium-Playwright-E2E-Tests ([test_e2e.py](tests/extension/test_e2e.py)).
   - Konzept-Dokument: [06_manifest_v3_architecture.md](docs/concepts/06_manifest_v3_architecture.md).
 
-- [ ] **Etappe 2.2: Audio-Capture & Offscreen Document Setup** *(ca. 45 Min.)*
-  - Warum Service Worker keinen `AudioContext` besitzen und wie `chrome.offscreen` das löst.
-  - Stream-ID Beschaffung via `chrome.tabCapture.getMediaStreamId()`.
-  - Audio-Passthrough (AudioDestinationNode), damit der Tab für den Nutzer hörbar bleibt.
+- [x] **Etappe 2.2: Audio-Capture & Offscreen Document Setup** *(ca. 45 Min.)*
+  - Offscreen Document (`Reason.USER_MEDIA`) mit Concurrency-Lock & Lifecycle-Cleanup ([offscreen.html](extension/offscreen.html), [offscreen.js](extension/offscreen.js), [background.js](extension/background.js)).
+  - Synchroner `chrome.tabCapture.getMediaStreamId()`-Aufruf im Popup-Click-Handler ([popup.js](extension/popup.js)) samt `LIVE`-Badge und State-Reconciliation bei Tab-Schließung.
+  - Web-Audio-Passthrough via `AudioDestinationNode` und vorbereitender `AnalyserNode`-Abgriff ([audio_graph.js](extension/offscreen/audio_graph.js)), damit Tab-Audio hörbar bleibt.
+  - Erweiterte CSP-/Vertrags-Checks ([test_manifest.py](tests/extension/test_manifest.py)) & Chromium-E2E-Tests für Offscreen-Lifecycle und echten Web-Audio-Signalfluss ([test_e2e.py](tests/extension/test_e2e.py)).
+  - Konzept-Dokument: [07_offscreen_tab_capture_passthrough.md](docs/concepts/07_offscreen_tab_capture_passthrough.md).
 
 - [ ] **Etappe 2.3: Audio-Sampling, Pufferung & Dispatcher** *(ca. 45 Min.)*
   - Sliding-Window Pufferung (z. B. 5 Sekunden Fenster).
