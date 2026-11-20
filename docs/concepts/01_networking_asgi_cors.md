@@ -184,7 +184,7 @@ ver = importlib.metadata.version("fastapi")
 #### 3. Subprocess Execution & Returncode
 ```python
 result = subprocess.run(
-    ["pytest", "-v", "backend/tests"],
+    ["pytest", "-v"],
     capture_output=True,
     text=True,
 )

@@ -28,7 +28,7 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
    - Bei neuen ausführbaren Skripten/Entry-Points: direkten Aufruf via `python3 <datei>.py` ohne `PYTHONPATH=.` absichern (Subprocess-Test aus `/tmp`).
 
 4. **Automatisierte Tests & Doctor:**
-   - Führe `pytest -v backend/tests` und `python3 scripts/doctor.py` aus und zeige das vollständige Ergebnis unaufgefordert im Chat.
+   - Führe `pytest -v` und `python3 scripts/doctor.py` aus und zeige das vollständige Ergebnis unaufgefordert im Chat.
    - Bei Änderungen an `backend/main.py`, Server-Endpunkten oder Abhängigkeiten zusätzlich den Dual-Startup-Smoke-Test ausführen:
      ```bash
      python3 scripts/smoke_test_server.py

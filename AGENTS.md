@@ -58,7 +58,7 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
   - Nutze für wiederkehrende Checks ausschließlich kurze, feste Projekt-Befehle statt dynamischer Inline-Skripte (`python3 -c "..."`) oder langer `&&`/`;`-Befehlsketten:
     - Paket- & Python-Versionen prüfen: `python3 scripts/doctor.py --versions`
     - Vollständiger Setup- & Test-Check: `python3 scripts/doctor.py`
-    - Tests: `pytest -v backend/tests` (oder gezielt `pytest -v backend/tests/<datei>.py`)
+    - Tests: `pytest -v` (oder gezielt `pytest -v tests/backend` bzw. `pytest -v tests/extension`)
     - Live-Server-Check: `python3 scripts/smoke_test_server.py`
     - Git-Übersicht: `git status -sb`
   - Prüfe Bibliotheks- und API-Verhalten bevorzugt über die automatisierten Tests (`pytest`) oder das direkte Lesen von Dateien, statt mehrzeilige `python3 -c`-Snippets auszuführen.

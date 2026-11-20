@@ -22,7 +22,7 @@ Dieser Skill führt eine vollständige Systemdiagnose durch, um sicherzustellen,
    ```bash
    python3 scripts/doctor.py --versions
    ```
-   Bei Rückfragen zum vollständigen Test-Detailgrad zusätzlich `pytest -v backend/tests` ausführen bzw. den Stand der nächsten offenen Etappe in `docs/PROJECT_PLAN.md` nachsehen.
+   Bei Rückfragen zum vollständigen Test-Detailgrad zusätzlich `pytest -v` (bzw. gezielt `pytest -v tests/backend` oder `pytest -v tests/extension`) ausführen sowie den Stand der nächsten offenen Etappe in `docs/PROJECT_PLAN.md` nachsehen.
 
 2. **Ergebnis analysieren:**
    - **Alle Checks grün (Exit Code 0):** Bestätige dem Nutzer kurz und präzise den Einsatz- und Aktualitätsstand (Python-Version, Dependencies, Port 8000, lokaler Commit vs. `origin/main`, nächste offene Etappe in `docs/PROJECT_PLAN.md`, grüne Tests).

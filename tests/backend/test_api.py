@@ -28,8 +28,8 @@ def test_cors_headers_present():
 
 def test_main_resolves_backend_package_when_run_as_script():
     """Verify backend/main.py can be imported when only backend/ is on sys.path."""
-    backend_dir = Path(__file__).resolve().parent.parent
-    project_root = backend_dir.parent
+    project_root = Path(__file__).resolve().parents[2]
+    backend_dir = project_root / "backend"
     result = subprocess.run(
         [
             sys.executable,
