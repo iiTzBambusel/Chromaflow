@@ -128,6 +128,7 @@ def _open_extension_context(tmp_path: Path) -> Iterator[tuple[BrowserContext, st
             channel="chromium",
             headless=True,
             args=[
+                "--autoplay-policy=no-user-gesture-required",
                 f"--disable-extensions-except={EXTENSION_DIR}",
                 f"--load-extension={EXTENSION_DIR}",
             ],
@@ -162,6 +163,14 @@ def _read_storage_and_badge(page: Page) -> tuple[dict, str]:
     )
     badge = page.evaluate("async () => await chrome.action.getBadgeText({})")
     return snapshot, badge
+
+
+def _count_offscreen_contexts(page: Page) -> int:
+    return int(
+        page.evaluate(
+            "async () => (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length"
+        )
+    )
 
 
 def test_extension_e2e_offline_online_recovery_and_contract_check(
@@ -249,3 +258,250 @@ def test_extension_e2e_offline_online_recovery_and_contract_check(
             err for err in console_errors if "ERR_CONNECTION_REFUSED" not in err
         ]
         assert unexpected_console == [], f"Unexpected console errors: {unexpected_console}"
+
+
+def test_extension_e2e_offscreen_lifecycle_reconciliation_and_capture_ui(
+    tmp_path: Path,
+) -> None:
+    """Verify MV3 Offscreen lifecycle, rollback, reconciliation, badge priority, and popup capture UI."""
+    with _open_extension_context(tmp_path) as (context, extension_id):
+        page = context.new_page()
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(f"chrome-extension://{extension_id}/popup.html")
+
+        # 1. Initial idle capture state and zero offscreen documents
+        page.locator('#capture-badge[data-capture-state="idle"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#capture-label").text_content() == "Inaktiv"
+        assert page.locator("#capture-toggle-label").text_content() == "Tab-Audio starten"
+        assert _count_offscreen_contexts(page) == 0
+
+        # 2. Clicking start on extension page fails gracefully without leaking an offscreen doc
+        page.locator("#capture-toggle-btn").click()
+        page.locator('#capture-badge[data-capture-state="error"]').wait_for(
+            state="visible", timeout=10000
+        )
+        page.wait_for_function(
+            "() => !document.getElementById('capture-toggle-btn').disabled",
+            timeout=10000,
+        )
+        capture_error_el = page.locator("#capture-error")
+        assert capture_error_el.is_visible()
+        assert len((capture_error_el.text_content() or "").strip()) > 0
+        assert _count_offscreen_contexts(page) == 0
+
+        # 3. Invalid streamId creates offscreen doc, rejects getUserMedia, and rolls back cleanly
+        start_result = page.evaluate(
+            """async () => await chrome.runtime.sendMessage({
+                type: 'chromaflow:start-capture',
+                streamId: 'invalid-test-stream-id',
+                tabId: 42
+            })"""
+        )
+        assert start_result["state"] == "error"
+        assert start_result["error"]
+        assert _count_offscreen_contexts(page) == 0
+
+        # 4. Open offscreen.html directly, probe OFFSCREEN_GET_STATUS, then STOP_CAPTURE cleans it up
+        page.evaluate(
+            """async () => {
+                await chrome.offscreen.createDocument({
+                    url: 'offscreen.html',
+                    reasons: ['USER_MEDIA'],
+                    justification: 'E2E offscreen status and teardown verification'
+                });
+            }"""
+        )
+        assert _count_offscreen_contexts(page) == 1
+
+        offscreen_status = page.evaluate(
+            """async () => await chrome.runtime.sendMessage({
+                target: 'offscreen',
+                type: 'chromaflow:offscreen-get-status'
+            })"""
+        )
+        assert offscreen_status["ok"] is True
+        assert offscreen_status["capturing"] is False
+
+        stop_result = page.evaluate(
+            "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
+        )
+        assert stop_result["state"] == "idle"
+        assert _count_offscreen_contexts(page) == 0
+
+        # 5. Simulated capturing snapshot updates popup & LIVE badge; GET_CAPTURE_STATE reconciles back to idle
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    captureState: {
+                        state: 'capturing',
+                        tabId: 77,
+                        sampleRate: 48000,
+                        channelCount: 2,
+                        passthroughActive: true,
+                        startedAt: new Date().toISOString(),
+                        error: null,
+                        updatedAt: new Date().toISOString()
+                    }
+                });
+            }"""
+        )
+        page.locator('#capture-badge[data-capture-state="capturing"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#capture-source-value").text_content() == "Tab #77"
+        assert page.locator("#capture-sample-rate").text_content() == "48.0 kHz (2 Ch)"
+        assert page.locator("#capture-passthrough").text_content() == "Aktiv (Hörbar)"
+        assert page.locator("#capture-toggle-label").text_content() == "Capture stoppen"
+        page.wait_for_function(
+            "async () => (await chrome.action.getBadgeText({})) === 'LIVE'",
+            timeout=10000,
+        )
+
+        reconciled = page.evaluate(
+            "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:get-capture-state' })"
+        )
+        assert reconciled["state"] == "idle"
+        page.locator('#capture-badge[data-capture-state="idle"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#capture-toggle-label").text_content() == "Tab-Audio starten"
+        page.wait_for_function(
+            "async () => (await chrome.action.getBadgeText({})) !== 'LIVE'",
+            timeout=10000,
+        )
+
+        assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+
+
+def test_extension_e2e_web_audio_passthrough_graph_and_teardown(
+    tmp_path: Path,
+) -> None:
+    """Verify real Chromium Web Audio passthrough signal flow, RMS tap, and idempotent teardown."""
+    with _open_extension_context(tmp_path) as (context, extension_id):
+        page = context.new_page()
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(f"chrome-extension://{extension_id}/popup.html")
+
+        result = page.evaluate(
+            """async () => {
+                const { createCaptureAudioGraph } = await import('./offscreen/audio_graph.js');
+
+                // Phase A: Active 440 Hz sine stream -> createCaptureAudioGraph -> measure non-zero RMS
+                const sourceCtx = new AudioContext();
+                if (sourceCtx.state === 'suspended') {
+                    await sourceCtx.resume();
+                }
+                const osc = sourceCtx.createOscillator();
+                osc.type = 'sine';
+                osc.frequency.value = 440;
+                const gain = sourceCtx.createGain();
+                gain.gain.value = 0.5;
+                const streamDest = sourceCtx.createMediaStreamDestination();
+                osc.connect(gain);
+                gain.connect(streamDest);
+                osc.start();
+
+                let manualEndedCount = 0;
+                const graph = await createCaptureAudioGraph(streamDest.stream, {
+                    onTrackEnded: () => {
+                        manualEndedCount += 1;
+                    },
+                });
+
+                let peakRms = 0;
+                for (let i = 0; i < 20; i += 1) {
+                    peakRms = Math.max(peakRms, graph.measureRms());
+                    if (peakRms > 0.05) {
+                        break;
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 25));
+                }
+
+                const infoBeforeDispose = graph.getInfo();
+                const trackBeforeDispose = streamDest.stream.getAudioTracks()[0].readyState;
+
+                // Idempotent dispose must close AudioContext without triggering onTrackEnded
+                await graph.dispose();
+                await graph.dispose();
+
+                const infoAfterDispose = graph.getInfo();
+                const trackAfterDispose = streamDest.stream.getAudioTracks()[0].readyState;
+                const rmsAfterDispose = graph.measureRms();
+
+                osc.stop();
+                await sourceCtx.close();
+
+                // Phase B: Unexpected external track end must trigger onTrackEnded once and dispose graph
+                const sourceCtx2 = new AudioContext();
+                if (sourceCtx2.state === 'suspended') {
+                    await sourceCtx2.resume();
+                }
+                const osc2 = sourceCtx2.createOscillator();
+                const streamDest2 = sourceCtx2.createMediaStreamDestination();
+                osc2.connect(streamDest2);
+                osc2.start();
+
+                let externalEndedCount = 0;
+                const graph2 = await createCaptureAudioGraph(streamDest2.stream, {
+                    onTrackEnded: () => {
+                        externalEndedCount += 1;
+                    },
+                });
+
+                const track2 = streamDest2.stream.getAudioTracks()[0];
+                track2.stop();
+                track2.dispatchEvent(new Event('ended'));
+
+                for (let i = 0; i < 20; i += 1) {
+                    if (externalEndedCount >= 1 && graph2.disposed) {
+                        break;
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 25));
+                }
+
+                const graph2Disposed = graph2.disposed;
+                const graph2CtxState = graph2.audioContext.state;
+
+                osc2.stop();
+                await sourceCtx2.close();
+
+                return {
+                    peakRms,
+                    infoBeforeDispose,
+                    trackBeforeDispose,
+                    infoAfterDispose,
+                    trackAfterDispose,
+                    rmsAfterDispose,
+                    manualEndedCount,
+                    externalEndedCount,
+                    graph2Disposed,
+                    graph2CtxState,
+                };
+            }"""
+        )
+
+        assert result["infoBeforeDispose"]["audioContextState"] == "running"
+        assert result["infoBeforeDispose"]["sampleRate"] >= 8000
+        assert result["infoBeforeDispose"]["channelCount"] >= 1
+        assert result["infoBeforeDispose"]["passthroughActive"] is True
+        assert result["trackBeforeDispose"] == "live"
+        assert result["peakRms"] > 0.05
+
+        assert result["infoAfterDispose"]["audioContextState"] == "closed"
+        assert result["infoAfterDispose"]["passthroughActive"] is False
+        assert result["infoAfterDispose"]["disposed"] is True
+        assert result["trackAfterDispose"] == "ended"
+        assert result["rmsAfterDispose"] == 0
+        assert result["manualEndedCount"] == 0
+
+        assert result["externalEndedCount"] == 1
+        assert result["graph2Disposed"] is True
+        assert result["graph2CtxState"] == "closed"
+
+        assert page_errors == [], f"Unexpected extension page errors: {page_errors}"

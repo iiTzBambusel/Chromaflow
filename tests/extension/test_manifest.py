@@ -16,6 +16,10 @@ MANIFEST_PATH = EXTENSION_DIR / "manifest.json"
 CONFIG_JS_PATH = EXTENSION_DIR / "shared" / "config.js"
 BACKGROUND_JS_PATH = EXTENSION_DIR / "background.js"
 POPUP_HTML_PATH = EXTENSION_DIR / "popup.html"
+POPUP_JS_PATH = EXTENSION_DIR / "popup.js"
+OFFSCREEN_HTML_PATH = EXTENSION_DIR / "offscreen.html"
+OFFSCREEN_JS_PATH = EXTENSION_DIR / "offscreen.js"
+AUDIO_GRAPH_JS_PATH = EXTENSION_DIR / "offscreen" / "audio_graph.js"
 
 
 class _PopupHtmlInspector(HTMLParser):
@@ -78,6 +82,30 @@ def _extract_js_const(source: str, name: str) -> str:
     return template_match.group(1)
 
 
+def _assert_html_csp_and_single_module_script(
+    html_path: Path, expected_script_src: str
+) -> None:
+    html_text = html_path.read_text(encoding="utf-8")
+    inspector = _PopupHtmlInspector()
+    inspector.feed(html_text)
+
+    assert not inspector.inline_event_handlers, (
+        f"Inline event handlers in {html_path.name} violate MV3 CSP: "
+        f"{inspector.inline_event_handlers}"
+    )
+    assert len(inspector.scripts) == 1
+    script = inspector.scripts[0]
+    assert script["type"] == "module"
+    assert script["src"] == expected_script_src
+    assert script["inline_body"] == ""
+
+    for asset_ref in inspector.asset_refs:
+        assert not asset_ref.startswith(("http://", "https://", "//")), (
+            f"External asset URL forbidden by MV3 CSP: {asset_ref}"
+        )
+        assert _resolve_extension_asset(asset_ref).is_file(), f"Missing asset: {asset_ref}"
+
+
 def test_manifest_v3_structure_and_minimal_permissions() -> None:
     """Verify Manifest V3 fields and minimal least-privilege permissions."""
     assert MANIFEST_PATH.is_file(), "extension/manifest.json must exist."
@@ -132,30 +160,19 @@ def test_manifest_referenced_files_and_png_icons_valid() -> None:
 
 def test_popup_html_csp_and_asset_hygiene() -> None:
     """Verify popup.html avoids inline scripts, inline handlers, and external URLs."""
-    html_text = POPUP_HTML_PATH.read_text(encoding="utf-8")
-    inspector = _PopupHtmlInspector()
-    inspector.feed(html_text)
+    _assert_html_csp_and_single_module_script(POPUP_HTML_PATH, "popup.js")
 
-    assert not inspector.inline_event_handlers, (
-        f"Inline event handlers violate MV3 CSP: {inspector.inline_event_handlers}"
-    )
-    assert len(inspector.scripts) == 1
-    script = inspector.scripts[0]
-    assert script["type"] == "module"
-    assert script["src"] == "popup.js"
-    assert script["inline_body"] == ""
 
-    for asset_ref in inspector.asset_refs:
-        assert not asset_ref.startswith(("http://", "https://", "//")), (
-            f"External asset URL forbidden by MV3 CSP: {asset_ref}"
-        )
-        assert _resolve_extension_asset(asset_ref).is_file(), f"Missing asset: {asset_ref}"
+def test_offscreen_html_csp_and_asset_hygiene() -> None:
+    """Verify offscreen.html avoids inline scripts, inline handlers, and external URLs."""
+    assert OFFSCREEN_HTML_PATH.is_file(), "extension/offscreen.html must exist."
+    _assert_html_csp_and_single_module_script(OFFSCREEN_HTML_PATH, "offscreen.js")
 
 
 def test_extension_js_static_security_and_imports() -> None:
     """Verify extension JS avoids XSS sinks, resolves ES imports, and uses MV3 onMessage properly."""
     js_files = sorted(EXTENSION_DIR.rglob("*.js"))
-    assert len(js_files) >= 3
+    assert len(js_files) >= 5
 
     forbidden_patterns = (
         r"\.innerHTML\b",
@@ -181,12 +198,47 @@ def test_extension_js_static_security_and_imports() -> None:
                 f"Broken relative ES import '{rel_import}' in {js_path.relative_to(REPO_ROOT)}"
             )
 
+    for listener_path in (BACKGROUND_JS_PATH, OFFSCREEN_JS_PATH):
+        src = listener_path.read_text(encoding="utf-8")
+        assert "sender.id !== chrome.runtime.id" in src
+        assert not re.search(
+            r"chrome\.runtime\.onMessage\.addListener\(\s*async\b", src
+        ), f"onMessage listener must not be async in Manifest V3 ({listener_path.name})."
+        assert "return true;" in src
+
+    offscreen_src = OFFSCREEN_JS_PATH.read_text(encoding="utf-8")
+    assert "MSG_TARGETS.OFFSCREEN" in offscreen_src
+
+
+def test_offscreen_capture_and_passthrough_contracts() -> None:
+    """Verify MV3 offscreen capture, Web Audio passthrough, and cleanup contracts."""
     bg_src = BACKGROUND_JS_PATH.read_text(encoding="utf-8")
-    assert "sender.id !== chrome.runtime.id" in bg_src
-    assert not re.search(
-        r"chrome\.runtime\.onMessage\.addListener\(\s*async\b", bg_src
-    ), "onMessage listener must not be async in Manifest V3."
-    assert "return true;" in bg_src
+    assert "chrome.offscreen.createDocument" in bg_src
+    assert "chrome.offscreen.closeDocument" in bg_src
+    assert "chrome.runtime.getContexts" in bg_src
+    assert "USER_MEDIA" in bg_src
+    assert "chrome.tabs.onRemoved" in bg_src
+
+    offscreen_src = OFFSCREEN_JS_PATH.read_text(encoding="utf-8")
+    assert "navigator.mediaDevices.getUserMedia" in offscreen_src
+    assert "chromeMediaSource" in offscreen_src
+    assert '"tab"' in offscreen_src
+    assert "chromeMediaSourceId" in offscreen_src
+    assert "video: false" in offscreen_src
+
+    graph_src = AUDIO_GRAPH_JS_PATH.read_text(encoding="utf-8")
+    assert "new AudioContext" in graph_src
+    assert "createMediaStreamSource" in graph_src
+    assert "audioContext.destination" in graph_src
+    assert "audioContext.close" in graph_src
+
+    popup_src = POPUP_JS_PATH.read_text(encoding="utf-8")
+    assert "chrome.tabCapture.getMediaStreamId" in popup_src
+
+    for src in (popup_src, bg_src, offscreen_src):
+        assert not re.search(
+            r"chrome\.storage\.local\.set\([\s\S]{0,200}\bstreamId\b", src
+        ), "Short-lived tabCapture streamId must never be persisted in chrome.storage.local."
 
 
 def test_backend_health_contract_matches_extension_config() -> None:
