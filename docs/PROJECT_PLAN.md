@@ -46,7 +46,7 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
 - [x] **Etappe 1.1: Projektstruktur, FastAPI-Skelett & Healthcheck** *(ca. 30 Min.)*
   - FastAPI mit ASGI/Uvicorn, CORS-Middleware für Browser-Extensions.
   - Endpunkt `GET /health`.
-  - Automatisierte Pytest-Suite ([test_api.py](backend/tests/test_api.py)).
+  - Automatisierte Pytest-Suite ([test_api.py](tests/backend/test_api.py)).
   - Konzept-Dokument: [01_networking_asgi_cors.md](docs/concepts/01_networking_asgi_cors.md).
 
 - [x] **Tooling: Arbeitsplatz- & Multi-Device Bereitschaft ("Doctor")**
@@ -63,38 +63,40 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
   - Didaktik: Short-Time Fourier Transform (STFT), Chromagramme (12 Tonklassen), Krumhansl-Schmuckler / Temperley Key-Profile, Kosinus-Ähnlichkeit.
   - Modul [key_detector.py](backend/dsp/key_detector.py).
   - Erkennung von Grundton (Tonic) und Tongeschlecht (Major/Minor) mit Konfidenzwert.
-  - Tests mit synthetischen Akkorden ([test_key_detector.py](backend/tests/test_key_detector.py)).
+  - Tests mit synthetischen Akkorden ([test_key_detector.py](tests/backend/test_key_detector.py)).
   - Konzept-Dokument: [03_dsp_fourier_chroma_key.md](docs/concepts/03_dsp_fourier_chroma_key.md).
 
 - [x] **Etappe 1.4: DSP Tempo & BPM Detection** *(ca. 45 Min.)*
   - Didaktik: Onset-Strength-Envelope (SuperFlux), Transienten-Erkennung, zentrierte Autokorrelation, Log-Normal-Tempo-Prior & parabolische Interpolation.
   - Modul [tempo_detector.py](backend/dsp/tempo_detector.py).
   - BPM-Erkennung für Audioschnitte (5–10s Fenster, mind. 2s).
-  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM u. a.) ([test_tempo_detector.py](backend/tests/test_tempo_detector.py)).
+  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM u. a.) ([test_tempo_detector.py](tests/backend/test_tempo_detector.py)).
   - Konzept-Dokument: [04_dsp_tempo_onset_autocorrelation.md](docs/concepts/04_dsp_tempo_onset_autocorrelation.md).
 
 - [x] **Etappe 1.5: Vereinheitlichter Analyse-Endpunkt & Pufferlogik** *(ca. 35 Min.)*
   - Vereinheitlichte DSP-Fassade ([analyzer.py](backend/dsp/analyzer.py)), Sliding-Window-Ringpuffer & Session-Manager ([buffer.py](backend/buffer.py)) sowie Pydantic-Verträge ([schemas.py](backend/schemas.py)).
   - Vollständige Verknüpfung von Key & BPM in `POST /api/analyze` (inkl. `session_id`, `reset`, `DELETE /api/sessions/{session_id}` und `asyncio.to_thread`).
   - JSON-Schnittstellenvertrag: `status` (`"ok"`, `"buffering"`, `"silent"`), `bpm`, `key`, `confidence`, `duration` sowie `key_confidence`, `bpm_confidence`, `sample_rate`, `session_id`.
-  - Ringpuffer-Unit-Tests ([test_buffer.py](backend/tests/test_buffer.py)) & Backend-Integrationstests ([test_analyze_integration.py](backend/tests/test_analyze_integration.py)).
+  - Ringpuffer-Unit-Tests ([test_buffer.py](tests/backend/test_buffer.py)) & Backend-Integrationstests ([test_analyze_integration.py](tests/backend/test_analyze_integration.py)).
   - Konzept-Dokument: [05_unified_pipeline_and_ring_buffer.md](docs/concepts/05_unified_pipeline_and_ring_buffer.md).
 
 - [x] **Etappe 1.6: Backend-Basishärtung & Security-Checkliste** *(ca. 25 Min.)*
   - CORS-Restriktion (nur `localhost:8000` & gültige `chrome-extension://`-IDs, `allow_credentials=False`) sowie aktiver Cross-Origin-Guard (`403`) in [main.py](backend/main.py).
   - Gestreamtes `10 MiB`-Upload-Limit (`HTTP 413`), Concurrency-Limit (`asyncio.Semaphore(4)`), Security-Header (`nosniff`, `no-store`) und `CHROMAFLOW_RELOAD`-Flag.
   - Gehärteter WAV-Parser in [audio.py](backend/audio.py) (Header-Prüfung vor `readframes`, Frame-Alignment-Checks, `MAX_DURATION_SEC = 30.0`).
-  - Security-Regressionstests ([test_security.py](backend/tests/test_security.py)) & 3-Stufen-Sicherheitsplan ([SECURITY.md](docs/SECURITY.md)).
+  - Security-Regressionstests ([test_security.py](tests/backend/test_security.py)) & 3-Stufen-Sicherheitsplan ([SECURITY.md](docs/SECURITY.md)).
 
 ---
 
 ### Phase 2: Frontend (Chromium Manifest V3 Extension)
 Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an das lokale WSL2-Backend.
 
-- [ ] **Etappe 2.1: Extension Skeleton & Manifest V3** *(ca. 30 Min.)*
-  - Manifest V3 Architektur (Permissions `tabCapture`, `offscreen`, `storage`; Security: minimale `host_permissions` nur für `http://localhost:8000/*`).
-  - Basis Service Worker (`background.js`) und Popup (`popup.html`).
-  - Statusanzeige: Verbindung zu `http://localhost:8000/health`.
+- [x] **Etappe 2.1: Extension Skeleton & Manifest V3** *(ca. 30 Min.)*
+  - Manifest V3 Architektur ([manifest.json](extension/manifest.json); Permissions `tabCapture`, `offscreen`, `storage`; minimale `host_permissions` nur für `http://localhost:8000/*`).
+  - Ephemerer ES-Module Service Worker ([background.js](extension/background.js)), geteilte Konstanten ([config.js](extension/shared/config.js)) und XSS-/CSP-konformes Popup ([popup.html](extension/popup.html), [popup.js](extension/popup.js), [popup.css](extension/popup.css)).
+  - Statusanzeige inkl. Latenz, Badge (`OK`/`OFF`/`ERR`) und Storage-Caching für `GET http://localhost:8000/health`.
+  - Statische/Vertrags-Tests ([test_manifest.py](tests/extension/test_manifest.py)) & echte Chromium-Playwright-E2E-Tests ([test_e2e.py](tests/extension/test_e2e.py)).
+  - Konzept-Dokument: [06_manifest_v3_architecture.md](docs/concepts/06_manifest_v3_architecture.md).
 
 - [ ] **Etappe 2.2: Audio-Capture & Offscreen Document Setup** *(ca. 45 Min.)*
   - Warum Service Worker keinen `AudioContext` besitzen und wie `chrome.offscreen` das löst.

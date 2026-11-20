@@ -34,6 +34,7 @@ REQUIRED_PACKAGES = [
     "python_multipart",
     "librosa",
     "scipy",
+    "playwright",
 ]
 OPTIONAL_FUTURE_PACKAGES: list[str] = []
 
@@ -209,7 +210,7 @@ def check_git_status() -> bool:
 def run_tests() -> bool:
     print(f"\n{BOLD}[6/6] Automated Test Suite Execution{RESET}")
     result = subprocess.run(
-        ["pytest", "-v", "backend/tests"],
+        ["pytest", "-v"],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),

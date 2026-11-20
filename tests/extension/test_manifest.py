@@ -1,0 +1,215 @@
+"""Static, security, and backend-contract tests for the Chromaflow MV3 extension."""
+
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+import struct
+
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+EXTENSION_DIR = REPO_ROOT / "extension"
+MANIFEST_PATH = EXTENSION_DIR / "manifest.json"
+CONFIG_JS_PATH = EXTENSION_DIR / "shared" / "config.js"
+BACKGROUND_JS_PATH = EXTENSION_DIR / "background.js"
+POPUP_HTML_PATH = EXTENSION_DIR / "popup.html"
+
+
+class _PopupHtmlInspector(HTMLParser):
+    """HTML parser that collects script tags, asset references, and event handlers."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.scripts: list[dict[str, str | None]] = []
+        self.asset_refs: list[str] = []
+        self.inline_event_handlers: list[tuple[str, str]] = []
+        self._in_script = False
+        self._current_script_chunks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        for attr_name, _ in attrs:
+            if attr_name.lower().startswith("on"):
+                self.inline_event_handlers.append((tag, attr_name))
+
+        if tag == "script":
+            self._in_script = True
+            self._current_script_chunks = []
+            self.scripts.append(
+                {
+                    "type": attr_map.get("type"),
+                    "src": attr_map.get("src"),
+                    "inline_body": "",
+                }
+            )
+            if attr_map.get("src"):
+                self.asset_refs.append(attr_map["src"])
+        elif tag == "link" and attr_map.get("href"):
+            self.asset_refs.append(attr_map["href"])
+
+    def handle_data(self, data: str) -> None:
+        if self._in_script:
+            self._current_script_chunks.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._in_script:
+            self.scripts[-1]["inline_body"] = "".join(self._current_script_chunks).strip()
+            self._in_script = False
+            self._current_script_chunks = []
+
+
+def _resolve_extension_asset(rel_path: str) -> Path:
+    candidate = (EXTENSION_DIR / rel_path).resolve()
+    candidate.relative_to(EXTENSION_DIR.resolve())
+    return candidate
+
+
+def _extract_js_const(source: str, name: str) -> str:
+    match = re.search(rf'export\s+const\s+{re.escape(name)}\s*=\s*"([^"]+)"', source)
+    if match:
+        return match.group(1)
+    template_match = re.search(
+        rf"export\s+const\s+{re.escape(name)}\s*=\s*`([^`]+)`", source
+    )
+    assert template_match is not None, f"Could not find string constant '{name}' in config.js"
+    return template_match.group(1)
+
+
+def test_manifest_v3_structure_and_minimal_permissions() -> None:
+    """Verify Manifest V3 fields and minimal least-privilege permissions."""
+    assert MANIFEST_PATH.is_file(), "extension/manifest.json must exist."
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+    assert manifest["manifest_version"] == 3
+    assert manifest["name"] == "Chromaflow"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
+
+    assert set(manifest["permissions"]) == {"tabCapture", "offscreen", "storage"}
+    assert manifest["host_permissions"] == ["http://localhost:8000/*"]
+
+    assert manifest["background"] == {
+        "service_worker": "background.js",
+        "type": "module",
+    }
+    assert manifest["action"]["default_popup"] == "popup.html"
+
+
+def test_manifest_referenced_files_and_png_icons_valid() -> None:
+    """Verify every file referenced by manifest.json exists and icons are valid PNGs."""
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+    text_targets = [
+        manifest["background"]["service_worker"],
+        manifest["action"]["default_popup"],
+    ]
+    for rel_path in text_targets:
+        resolved = _resolve_extension_asset(rel_path)
+        assert resolved.is_file(), f"Referenced extension file missing: {rel_path}"
+
+    icon_groups = [
+        manifest.get("icons", {}),
+        manifest.get("action", {}).get("default_icon", {}),
+    ]
+    assert all(group for group in icon_groups), "Both icons and action.default_icon must be defined."
+
+    for group in icon_groups:
+        assert set(group.keys()) == {"16", "48", "128"}
+        for size_str, rel_path in group.items():
+            expected_size = int(size_str)
+            icon_path = _resolve_extension_asset(rel_path)
+            assert icon_path.is_file(), f"Icon file missing: {rel_path}"
+            raw = icon_path.read_bytes()
+            assert raw.startswith(b"\x89PNG\r\n\x1a\n"), f"{rel_path} is not a valid PNG."
+            chunk_len, chunk_type, width, height = struct.unpack(">I4sII", raw[8:24])
+            assert chunk_type == b"IHDR" and chunk_len == 13
+            assert (width, height) == (expected_size, expected_size), (
+                f"{rel_path} dimensions {width}x{height} != {expected_size}x{expected_size}"
+            )
+
+
+def test_popup_html_csp_and_asset_hygiene() -> None:
+    """Verify popup.html avoids inline scripts, inline handlers, and external URLs."""
+    html_text = POPUP_HTML_PATH.read_text(encoding="utf-8")
+    inspector = _PopupHtmlInspector()
+    inspector.feed(html_text)
+
+    assert not inspector.inline_event_handlers, (
+        f"Inline event handlers violate MV3 CSP: {inspector.inline_event_handlers}"
+    )
+    assert len(inspector.scripts) == 1
+    script = inspector.scripts[0]
+    assert script["type"] == "module"
+    assert script["src"] == "popup.js"
+    assert script["inline_body"] == ""
+
+    for asset_ref in inspector.asset_refs:
+        assert not asset_ref.startswith(("http://", "https://", "//")), (
+            f"External asset URL forbidden by MV3 CSP: {asset_ref}"
+        )
+        assert _resolve_extension_asset(asset_ref).is_file(), f"Missing asset: {asset_ref}"
+
+
+def test_extension_js_static_security_and_imports() -> None:
+    """Verify extension JS avoids XSS sinks, resolves ES imports, and uses MV3 onMessage properly."""
+    js_files = sorted(EXTENSION_DIR.rglob("*.js"))
+    assert len(js_files) >= 3
+
+    forbidden_patterns = (
+        r"\.innerHTML\b",
+        r"\.outerHTML\b",
+        r"\.insertAdjacentHTML\b",
+        r"\bdocument\.write\s*\(",
+        r"\beval\s*\(",
+        r"\bnew\s+Function\b",
+    )
+    import_re = re.compile(r'import\s+(?:[\s\S]*?\s+from\s+)?["\'](\.[^"\']+)["\']')
+
+    for js_path in js_files:
+        src = js_path.read_text(encoding="utf-8")
+        for pattern in forbidden_patterns:
+            assert not re.search(pattern, src), (
+                f"Forbidden security pattern {pattern!r} found in {js_path.name}"
+            )
+
+        for rel_import in import_re.findall(src):
+            target = (js_path.parent / rel_import).resolve()
+            target.relative_to(EXTENSION_DIR.resolve())
+            assert target.is_file(), (
+                f"Broken relative ES import '{rel_import}' in {js_path.relative_to(REPO_ROOT)}"
+            )
+
+    bg_src = BACKGROUND_JS_PATH.read_text(encoding="utf-8")
+    assert "sender.id !== chrome.runtime.id" in bg_src
+    assert not re.search(
+        r"chrome\.runtime\.onMessage\.addListener\(\s*async\b", bg_src
+    ), "onMessage listener must not be async in Manifest V3."
+    assert "return true;" in bg_src
+
+
+def test_backend_health_contract_matches_extension_config() -> None:
+    """Verify FastAPI GET /health matches extension config constants and CORS rules."""
+    config_src = CONFIG_JS_PATH.read_text(encoding="utf-8")
+    base_url = _extract_js_const(config_src, "BACKEND_BASE_URL")
+    raw_endpoint = _extract_js_const(config_src, "HEALTH_ENDPOINT")
+    expected_service = _extract_js_const(config_src, "EXPECTED_SERVICE_NAME")
+
+    resolved_endpoint = raw_endpoint.replace("${BACKEND_BASE_URL}", base_url)
+    assert resolved_endpoint == "http://localhost:8000/health"
+    health_path = resolved_endpoint.removeprefix(base_url)
+
+    client = TestClient(app)
+    ext_origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    response = client.get(health_path, headers={"Origin": ext_origin})
+
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == ext_origin
+    assert response.headers.get("access-control-allow-credentials") is None
+    assert response.headers.get("x-content-type-options") == "nosniff"
+    assert response.headers.get("cache-control") == "no-store"
+    assert response.json() == {
+        "status": "ok",
+        "service": expected_service,
+    }

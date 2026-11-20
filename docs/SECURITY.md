@@ -31,13 +31,13 @@ Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Back
 - [x] **HTTP-Security-Header & konfigurierbarer Reloader** ([main.py](backend/main.py))
   - Setzt `X-Content-Type-Options: nosniff` und `Cache-Control: no-store` auf alle API-Antworten.
   - `CHROMAFLOW_RELOAD=false` deaktiviert den Entwicklungs-Reloader beim direkten Start via `python3 backend/main.py`.
-- [x] **Automatisierte Security-Regressionstests & Live-Prüfung** ([test_security.py](backend/tests/test_security.py), [smoke_test_server.py](scripts/smoke_test_server.py))
+- [x] **Automatisierte Security-Regressionstests & Live-Prüfung** ([test_security.py](tests/backend/test_security.py), [smoke_test_server.py](scripts/smoke_test_server.py))
 
 ---
 
 ## Stufe 2: Extension-Sicherheit in Phase 2 (*Security by Design*)
 
-- [ ] **Etappe 2.1 – Minimale Manifest-V3-Berechtigungen:** `host_permissions` strikt auf `http://localhost:8000/*` beschränken (kein `<all_urls>`), nur benötigte Permissions (`tabCapture`, `offscreen`, `storage`).
+- [x] **Etappe 2.1 – Minimale Manifest-V3-Berechtigungen:** `host_permissions` strikt auf `http://localhost:8000/*` beschränken (kein `<all_urls>`), nur benötigte Permissions (`tabCapture`, `offscreen`, `storage`) ([manifest.json](extension/manifest.json), [test_manifest.py](tests/extension/test_manifest.py)).
 - [ ] **Etappe 2.3 – Sichere Session-IDs & Fehlerbehandlung:** Kryptografisch zufällige `session_id` via `crypto.randomUUID()` statt erratbarer Namen wie `"tab-1"`; sauberes Handling von HTTP `400`, `403`, `413` und `503` im Dispatcher.
 - [ ] **Etappe 2.4 – XSS-sicheres Popup UI:** Ausschließlich `textContent` / strukturierte DOM-APIs statt `innerHTML` verwenden; keine Inline-Scripts (strikte MV3-CSP).
 

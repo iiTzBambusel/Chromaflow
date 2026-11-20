@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chromaflow</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup-shell">
+    <header class="header">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="2" y="9" width="4.5" height="11" rx="1.5" fill="#38bdf8" />
+          <rect x="9.75" y="4" width="4.5" height="16" rx="1.5" fill="#6366f1" />
+          <rect x="17.5" y="7" width="4.5" height="13" rx="1.5" fill="#22c55e" />
+        </svg>
+        <h1>Chromaflow</h1>
+      </div>
+      <span id="ext-version" class="version-pill">v0.1.0</span>
+    </header>
+
+    <section class="status-card" aria-live="polite">
+      <div id="status-badge" class="status-badge" data-state="checking">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-label">Prüfe Verbindung…</span>
+      </div>
+
+      <dl class="meta-grid">
+        <div class="meta-row">
+          <dt>Endpunkt</dt>
+          <dd id="endpoint-value" class="mono">http://localhost:8000/health</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Service</dt>
+          <dd id="service-value" class="mono">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Latenz</dt>
+          <dd id="latency-value">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Letzter Check</dt>
+          <dd id="checked-at-value">—</dd>
+        </div>
+      </dl>
+
+      <p id="hint-box" class="hint-box" hidden></p>
+    </section>
+
+    <button type="button" id="refresh-btn" class="refresh-btn">
+      <svg class="refresh-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <polyline points="21 3 21 9 15 9" />
+      </svg>
+      <span id="refresh-label">Erneut prüfen</span>
+    </button>
+
+    <footer class="footer">Manifest V3 · Lokale WSL2-Brücke</footer>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

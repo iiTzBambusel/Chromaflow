@@ -21,6 +21,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 - [Konzept 03: Fourier-Transformation, Chromagramme & Key Detection](docs/concepts/03_dsp_fourier_chroma_key.md) – STFT, 12-Klassen-Chromagramm, Temperley/Krumhansl-Schmuckler Key-Profile und zentrierte Kosinus-Ähnlichkeit.
 - [Konzept 04: Tempo- & BPM-Erkennung (Onset-Envelope & Autokorrelation)](docs/concepts/04_dsp_tempo_onset_autocorrelation.md) – Transienten-Erkennung (SuperFlux), zentrierte Autokorrelation, Log-Normal-Tempo-Prior und parabolische Peak-Interpolation.
 - [Konzept 05: Vereinheitlichte Analyse-Pipeline, Ringpuffer & Non-Blocking ASGI](docs/concepts/05_unified_pipeline_and_ring_buffer.md) – Analyse-Fassade (`ok`/`buffering`/`silent`), Sliding-Window-Ringpuffer, Session-Lifecycle (TTL/LRU) und `asyncio.to_thread`.
+- [Konzept 06: Chromium Manifest V3 Architektur, Service Worker & Security by Design](docs/concepts/06_manifest_v3_architecture.md) – Ephemerer Service Worker, `chrome.runtime.onMessage`-Muster, `AbortController`, XSS-sicheres DOM-Rendering und Playwright-Chromium-E2E-Tests.
 
 ---
 
@@ -29,7 +30,9 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 ### 1. Abhängigkeiten installieren
 In WSL2 (Ubuntu):
 ```bash
-pip install fastapi uvicorn httpx pytest numpy python-multipart librosa scipy --break-system-packages
+pip install fastapi uvicorn httpx pytest numpy python-multipart librosa scipy playwright --break-system-packages
+python3 -m playwright install chromium
+sudo env HOME="$HOME" python3 -m playwright install-deps chromium
 ```
 
 ### 2. Bereitschaftscheck (Doctor)
@@ -52,7 +55,12 @@ Das Backend ist nun unter `http://localhost:8000` sowohl in WSL2 als auch im Win
 
 ### 4. Tests ausführen
 ```bash
-pytest -v backend/tests
+# Vollständige Suite (Backend + Extension Manifest + Chromium E2E via Playwright):
+pytest -v
+
+# Gezielt nur Backend- oder nur Extension-Tests:
+pytest -v tests/backend
+pytest -v tests/extension
 ```
 
 ### 5. Endpunkte
@@ -62,4 +70,18 @@ pytest -v backend/tests
 | `POST` | `/api/analyze` | Tonart- & Tempoanalyse von WAV-Chunks (Multipart oder Raw-Bytes; optional `?session_id=<id>&reset=false` für 10s-Ringpuffer) | `{"status": "ok", "bpm": 128.21, "key": "A Minor", "confidence": 0.7412, "duration": 5.0, "key_confidence": 0.7287, "bpm_confidence": 0.7537, "sample_rate": 44100, "session_id": null}` |
 | `DELETE` | `/api/sessions/{session_id}` | Löscht den Ringpuffer einer aktiven Streaming-Session | `{"status": "cleared", "session_id": "tab-1"}` |
 
+---
 
+## Browser-Extension (Chromium / Brave)
+
+Die Manifest-V3-Erweiterung liegt ohne Build-Schritt unter [`extension/`](extension/manifest.json) und kann direkt in jedem Chromium-Browser unter Windows geladen werden:
+
+1. Öffne in Brave `brave://extensions` (bzw. `chrome://extensions` in Chrome/Edge).
+2. Aktiviere oben rechts den **Entwicklermodus**.
+3. Klicke auf **Entpackte Erweiterung laden** und wähle den WSL2-Ordner aus:
+   ```text
+   \\wsl.localhost\Ubuntu\home\<user>\<pfad-zu>\Chromaflow\extension
+   ```
+4. Öffne das Chromaflow-Popup in der Toolbar:
+   - **Toolbar-Badge:** `OK` (grün = Backend erreichbar), `OFF` (rot = Backend offline/Timeout), `ERR` (orange = falscher Server/Vertragsfehler).
+   - **Popup-Anzeige:** Status-Badge, Ziel-Endpunkt (`http://localhost:8000/health`), Service-Name (`chromaflow-backend`), Latenz in `ms`, Uhrzeit des letzten Checks und **„Erneut prüfen“**-Button.
