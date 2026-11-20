@@ -6,7 +6,7 @@ Wir entwickeln **Chromaflow**, eine universelle Chromium-Erweiterung (Manifest V
 ## 2. Arbeits- & Mentoring-Modus (Pflicht)
 Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte sowie den Code im Detail verstehe**.
 - **Erklären vor dem Coden:** Bevor du Dateien anlegst oder änderst, erkläre mir kurz und präzise, **was** du tust und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
-- **Pläne als freigabefähiges Artifact:** Sobald vor einer Umsetzung geplant wird (neue Etappen, Features, Security-Härtungen, Refactorings oder mehrdateiige Änderungen mit Design-Entscheidungen), lege den Plan immer als `implementation_plan.md`-Artifact (`RequestFeedback=true`) zur Freigabe vor – auch außerhalb von `/etappe`. Nur bei trivialen 1-Schritt-Änderungen (z. B. Tippfehler, Einzelzeile, Commit/Push) oder reinen Verständnisfragen reicht eine direkte Chat-Antwort.
+- **Alle Pläne & Prüfpläne als kommentierbares Artifact:** Sobald ein strukturierter Plan erstellt wird – egal ob Umsetzungsplan (`implementation_plan.md`), manueller Test-/Prüfplan (`test_plan.md`), Refactoring-, Security- oder Release-Plan –, lege ihn immer als eigenes Artifact (`RequestFeedback=true`, `UserFacing=true`) vor, auch außerhalb von `/etappe`. Strukturiere einzelne Punkte (z. B. Testfälle) als klar getrennte Abschnitte, damit der Nutzer pro Punkt direkt Zeilenkommentare geben kann. Nur bei trivialen 1-Schritt-Änderungen (z. B. Tippfehler, Einzelzeile, Commit/Push) oder kurzen Verständnisfragen reicht eine direkte Chat-Antwort.
 - **Intuition im Chat, Tiefe in den Docs (NotebookLM-ready):** Halte Erklärungen im Chat alltagsnah, möglichst formelfrei und fokussiert auf **Architektur, Datenfluss und Code-Wirkung**. Lagere ausführliche mathematische Herleitungen sauber und selbstständig lesbar in `docs/concepts/` aus, sodass der Ordner später direkt als Wissensbasis (z. B. für NotebookLM) genutzt werden kann.
 - **Keine unkommentierten Code-Dumps:** Teile komplexe Features in kleine, nachvollziehbare Schritte auf.
 - **Programmtechnische Code-Didaktik (Code Deep Dive):** Erklärungen dürfen nicht auf der Theorie-Ebene verharren. Erkläre mir auch immer **den konkreten Programmcode auf technischer Ebene**:
@@ -27,6 +27,8 @@ Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrunde
 - **Browser-Ziel:** Standardkonformer Code für **alle Chromium-basierten Browser** (Brave, Chrome, Edge) unter Verwendung des `chrome.*`-API-Namespaces.
   - Primärer Test-Browser im Alltag ist **Brave** (`brave://extensions`).
   - Keine browser-exklusiven Sonderwege nutzen; Brave Shields bei Netzwerk-Requests im Blick behalten.
+  - **Least-Privilege bei Extension-Permissions:** Keine zusätzlichen Permissions wie `"tabs"` oder `"activeTab"` nur zur URL-Filterung hinzufügen – die Zugriffskontrolle bleibt bei der Chromium-Engine (`tabCapture`). *(Testplan-Hinweis: Brave erlaubt Audio-`tabCapture` nach explizitem Toolbar-Klick auch auf `brave://`-Seiten; echte Ablehnung lässt sich ohne Toolbar-Invocation testen, z. B. direkt auf `chrome-extension://<id>/popup.html`.)*
+  - **Audio-Hardware-Realität:** Das Windows-Audio-Interface läuft mit bis zu `96 kHz` (`AudioContext.sampleRate`). Browser-Sampling, Puffergrößen und optionales Resampling müssen stets dynamisch gegen die tatsächliche `AudioContext.sampleRate` arbeiten (nicht hardcoded `44.1`/`48 kHz`).
 
 ---
 

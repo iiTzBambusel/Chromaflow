@@ -43,4 +43,5 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
 
 6. **Code-Walkthrough & Commit-Gate:**
    - Erkläre den geschriebenen Code programmtechnisch (Zeilen, Datenfluss, genutzte Sprach-/Bibliotheksfeatures) und stelle einen kurzen Verständnis-Check zu **Architektur, Datenfluss oder Code-Verhalten** (keine abstrakten Mathe-Abfragen).
+   - Bei Etappen mit manuell testbaren Browser-/UI- oder Live-Audio-Änderungen (oder auf Nachfrage): lege zusätzlich einen pro Testfall kommentierbaren Prüfplan als `test_plan.md`-Artifact (`RequestFeedback=true`) an.
    - Erst nach explizitem Nutzer-Go committen und pushen — frage am Ende klar nach **Commit & Push** zusammen (oder liefere fertige atomare `git add`/`git commit`/`git push`-Befehle, falls `.git` in der Sandbox schreibgeschützt ist).
