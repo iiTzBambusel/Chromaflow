@@ -56,6 +56,37 @@
       <span id="refresh-label">Erneut prüfen</span>
     </button>
 
+    <section class="capture-card" aria-live="polite">
+      <div class="capture-header">
+        <h2 class="section-title">Tab-Audio Capture</h2>
+        <div id="capture-badge" class="status-badge" data-capture-state="idle">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="capture-label">Inaktiv</span>
+        </div>
+      </div>
+
+      <dl class="meta-grid">
+        <div class="meta-row">
+          <dt>Quelle</dt>
+          <dd id="capture-source-value">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Sample-Rate</dt>
+          <dd id="capture-sample-rate" class="mono">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Passthrough</dt>
+          <dd id="capture-passthrough">—</dd>
+        </div>
+      </dl>
+
+      <p id="capture-error" class="hint-box hint-box--error" hidden></p>
+
+      <button type="button" id="capture-toggle-btn" class="capture-btn" data-action="start">
+        <span id="capture-toggle-label">Tab-Audio starten</span>
+      </button>
+    </section>
+
     <footer class="footer">Manifest V3 · Lokale WSL2-Brücke</footer>
   </main>
 

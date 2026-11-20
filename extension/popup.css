@@ -204,6 +204,110 @@ body {
   cursor: wait;
 }
 
+.capture-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.capture-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+#capture-badge[data-capture-state="idle"] {
+  color: var(--muted);
+  background-color: var(--surface-elevated);
+  border-color: var(--border);
+}
+
+#capture-badge[data-capture-state="idle"] .status-dot {
+  background-color: var(--muted);
+}
+
+#capture-badge[data-capture-state="starting"] {
+  color: var(--checking);
+  background-color: var(--checking-bg);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+#capture-badge[data-capture-state="starting"] .status-dot {
+  background-color: var(--checking);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+#capture-badge[data-capture-state="capturing"] {
+  color: var(--online);
+  background-color: var(--online-bg);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+#capture-badge[data-capture-state="capturing"] .status-dot {
+  background-color: var(--online);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+#capture-badge[data-capture-state="error"] {
+  color: var(--offline);
+  background-color: var(--offline-bg);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+#capture-badge[data-capture-state="error"] .status-dot {
+  background-color: var(--offline);
+}
+
+.hint-box--error {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+  background-color: rgba(239, 68, 68, 0.08);
+}
+
+.capture-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.capture-btn:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.capture-btn[data-action="stop"] {
+  background-color: #dc2626;
+}
+
+.capture-btn[data-action="stop"]:hover:not(:disabled) {
+  background-color: #b91c1c;
+}
+
+.capture-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .footer {
   text-align: center;
   color: var(--muted);
