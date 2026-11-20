@@ -110,20 +110,37 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
   - Senden von Audiodaten an `POST /api/analyze` (Security: zufällige `session_id` via `crypto.randomUUID()`).
   - Robuste Fehlerbehandlung (inkl. HTTP 400/403/413) und Reconnect-Logik.
 
-- [ ] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 40 Min.)*
-  - UI-Design mit BPM-Anzeige, Tonart-Badge und Konfidenzwert (Security: XSS-sicheres Rendering via `textContent`).
-  - Takt-Pulsieren & Start/Stop-Steuerung.
+- [ ] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 45 Min.)*
+  - Umsetzung des **Cyberpunk / Dark Studio Telemetry**-Layouts gemäß [STYLEGUIDE.md](docs/STYLEGUIDE.md) (`380 × max 580 px`, lokal gebündelte WOFF2-Fonts `Space Grotesk` + `JetBrains Mono`).
+  - Kompakter Header mit Backend-Status-Pill (`● ONLINE · 4ms`) & einklappbarem Diagnose-Drawer; Track-Hero-Karte mit BPM + Beat-Puls, Key inkl. Camelot-Code & Konfidenz-Balken (Security: XSS-sicheres Rendering via `textContent`).
+  - Capture-Karte mit segmentiertem Live-RMS Studio-VU-Meter (über `chrome.runtime.connect`-Port zu `measureRms()`, nur bei offenem Popup), `[ REC TAB AUDIO ]` / `[ STOP CAPTURE ]` sowie Harmonic-Match-Vorschau (Camelot-Nachbarn & `±3 %` BPM) als Brücke zu Phase 4.
   - Persistenter Status via `chrome.storage.local`.
 
 ---
 
-### Phase 3: Integration, Feinabstimmung & Release
+### Phase 3: Live-Audio-Validierung & Optimierung
 
 - [ ] **Etappe 3.1: Live-Audio-Validierung & Toleranzoptimierung** *(ca. 45 Min.)*
   - End-to-End-Tests mit realen YouTube- und SoundCloud-Streams.
   - Glättung der Ergebnisse (Moving Average zur Vermeidung von Sprüngen).
 
-- [ ] **Etappe 3.2: Finale Dokumentation & Release-Check** *(ca. 30 Min.)*
+---
+
+### Phase 4: Track-Erkennung & Matching-Engine
+
+- [ ] **Etappe 4.1: Track-Erkennung & Metadaten-Anreicherung** *(ca. 45 Min.)*
+  - Erkennung bzw. Abruf von Songtitel, Artist, Cover-Art und Genre aus dem abgegriffenen Audio-Stream für die Track-Hero-Karte.
+  - Sicheres Caching und CSP-konforme Einbindung von Cover-Thumbnails.
+
+- [ ] **Etappe 4.2: Matching-Tracks-Engine & Plattform-Links** *(ca. 45 Min.)*
+  - Empfehlung ähnlicher Tracks anhand von BPM, Key/Camelot-Kompatibilität und Genre.
+  - Scrollbare Matching-Tracks-Liste im Popup inklusive klickbarer lokaler SVG-Plattform-Icons für Spotify, YouTube und SoundCloud.
+
+---
+
+### Phase 5: Finales Security-Hardening, Dokumentation & Release
+
+- [ ] **Etappe 5.1: Finale Dokumentation, Security-Hardening & Release-Check** *(ca. 35 Min.)*
   - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
-  - Finales Security-Hardening & Audit-Gate ([SECURITY.md](docs/SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check).
+  - Finales Security-Hardening & Audit-Gate ([SECURITY.md](docs/SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
   - Finaler Testlauf aller Testsuiten.

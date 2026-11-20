@@ -43,10 +43,11 @@ Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Back
 
 ---
 
-## Stufe 3: Finales Security-Hardening & Audit-Gate in Phase 3 (Etappe 3.2)
+## Stufe 3: Finales Security-Hardening & Audit-Gate in Phase 5 (Etappe 5.1)
 
 - [ ] **Exaktes Extension-ID-Pinning:** Optionale Konfiguration auf genau die installierte `chrome-extension://<id>` statt allgemeiner Extension-Regex.
 - [ ] **Optionaler Shared-Secret-Header (`X-Chromaflow-Token`):** Schutz gegen nicht-browserbasierte lokale Clients oder geteilte Netzwerke.
 - [ ] **WSL2- & Windows-Firewall-Check:** Verifizieren, dass Port `8000` (besonders bei WSL2 *Mirrored Networking*) nicht ins LAN/WLAN exponiert wird.
 - [ ] **Dependency-Audit (`pip-audit`) & Produktions-Flags:** Bekannte CVEs in Python-Paketen prüfen, `CHROMAFLOW_RELOAD=false` im Alltagsbetrieb dokumentieren und optional `/docs` / `/openapi.json` deaktivierbar machen.
+- [ ] **Externe Metadaten-, Cover- & Plattform-Link-Prüfung (Phase 4):** Striktes `https://`-Pinning für Cover-Thumbnails und explizite Domain-Allowlist für Spotify-/YouTube-/SoundCloud-Links prüfen.
 - [ ] **Ganzheitlicher E2E-Abschluss-Check:** Backend + Manifest V3 + Messaging + WSL2-Netzwerk gemeinsam gegen diese Checkliste prüfen.
