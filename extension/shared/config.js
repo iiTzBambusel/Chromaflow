@@ -18,6 +18,15 @@ export const BACKOFF_BASE_MS = 1000;
 export const BACKOFF_MAX_MS = 15000;
 export const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 
+export const PORT_NAMES = Object.freeze({
+  VU_METER: "chromaflow:vu-meter",
+});
+
+export const VU_UPDATE_INTERVAL_MS = 50;
+export const VU_MIN_DB = -54;
+export const VU_MAX_DB = -6;
+export const VU_SEGMENT_COUNT = 24;
+
 export const HEALTH_STATES = Object.freeze({
   CHECKING: "checking",
   ONLINE: "online",
@@ -67,8 +76,8 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 export const BADGE_STYLE = Object.freeze({
-  online: Object.freeze({ text: "OK", color: "#16a34a" }),
-  offline: Object.freeze({ text: "OFF", color: "#dc2626" }),
+  online: Object.freeze({ text: "OK", color: "#10b981" }),
+  offline: Object.freeze({ text: "OFF", color: "#ef4444" }),
   error: Object.freeze({ text: "ERR", color: "#d97706" }),
-  capturing: Object.freeze({ text: "LIVE", color: "#6366f1" }),
+  capturing: Object.freeze({ text: "LIVE", color: "#d946ef" }),
 });

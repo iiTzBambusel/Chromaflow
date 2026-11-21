@@ -10,115 +10,171 @@
   <main class="popup-shell">
     <header class="header">
       <div class="brand">
-        <svg class="brand-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <rect x="2" y="9" width="4.5" height="11" rx="1.5" fill="#38bdf8" />
-          <rect x="9.75" y="4" width="4.5" height="16" rx="1.5" fill="#6366f1" />
-          <rect x="17.5" y="7" width="4.5" height="13" rx="1.5" fill="#22c55e" />
+        <svg class="brand-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <rect x="2" y="10" width="4.5" height="10" rx="1" fill="#00f0ff" />
+          <rect x="9.75" y="4" width="4.5" height="16" rx="1" fill="#d946ef" />
+          <rect x="17.5" y="7" width="4.5" height="13" rx="1" fill="#facc15" />
         </svg>
-        <h1>Chromaflow</h1>
+        <h1>CHROMAFLOW</h1>
+        <span id="ext-version" class="version-pill mono tabular">v0.1.0</span>
       </div>
-      <span id="ext-version" class="version-pill">v0.1.0</span>
+
+      <div class="header-controls">
+        <button
+          type="button"
+          id="status-badge"
+          class="status-pill"
+          data-state="checking"
+          aria-expanded="false"
+          aria-controls="diagnostics-drawer"
+          title="Backend-Diagnose ein-/ausblenden"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-label" class="mono">CHECKING</span>
+          <span id="header-latency" class="mono tabular" hidden></span>
+        </button>
+
+        <button
+          type="button"
+          id="refresh-btn"
+          class="icon-btn"
+          aria-label="Backend-Status erneut prüfen"
+          title="Backend-Status erneut prüfen"
+        >
+          <svg class="refresh-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+      </div>
     </header>
 
-    <section class="status-card" aria-live="polite">
-      <div id="status-badge" class="status-badge" data-state="checking">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span id="status-label">Prüfe Verbindung…</span>
-      </div>
-
-      <dl class="meta-grid">
-        <div class="meta-row">
-          <dt>Endpunkt</dt>
+    <section id="diagnostics-drawer" class="diagnostics-drawer" aria-live="polite" hidden>
+      <dl class="diagnostics-grid">
+        <div class="diag-item diag-item--wide">
+          <dt class="mono">ENDPOINT</dt>
           <dd id="endpoint-value" class="mono">http://localhost:8000/health</dd>
         </div>
-        <div class="meta-row">
-          <dt>Service</dt>
+        <div class="diag-item">
+          <dt class="mono">SERVICE</dt>
           <dd id="service-value" class="mono">—</dd>
         </div>
-        <div class="meta-row">
-          <dt>Latenz</dt>
-          <dd id="latency-value">—</dd>
+        <div class="diag-item">
+          <dt class="mono">LATENCY</dt>
+          <dd id="latency-value" class="mono tabular">—</dd>
         </div>
-        <div class="meta-row">
-          <dt>Letzter Check</dt>
-          <dd id="checked-at-value">—</dd>
+        <div class="diag-item diag-item--wide">
+          <dt class="mono">LAST CHECK</dt>
+          <dd id="checked-at-value" class="mono tabular">—</dd>
         </div>
       </dl>
-
-      <p id="hint-box" class="hint-box" hidden></p>
+      <p id="hint-box" class="hint-box hint-box--warn" hidden></p>
     </section>
 
-    <button type="button" id="refresh-btn" class="refresh-btn">
-      <svg class="refresh-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-        <polyline points="21 3 21 9 15 9" />
-      </svg>
-      <span id="refresh-label">Erneut prüfen</span>
-    </button>
+    <section id="hero-card" class="studio-card hero-card" data-studio-state="idle" aria-live="polite">
+      <div class="hero-main">
+        <div class="cover-slot" aria-hidden="true">
+          <svg class="cover-svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+            <rect width="64" height="64" rx="3" fill="#171c29" />
+            <circle cx="32" cy="32" r="21" stroke="#1e293b" stroke-width="1.5" />
+            <circle cx="32" cy="32" r="14" stroke="#00f0ff" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4" />
+            <rect x="20" y="28" width="4" height="14" rx="1" fill="#00f0ff" />
+            <rect x="27" y="21" width="4" height="21" rx="1" fill="#d946ef" />
+            <rect x="34" y="25" width="4" height="17" rx="1" fill="#00f0ff" />
+            <rect x="41" y="30" width="4" height="12" rx="1" fill="#facc15" />
+          </svg>
+        </div>
 
-    <section class="capture-card" aria-live="polite">
-      <div class="capture-header">
-        <h2 class="section-title">Tab-Audio Capture</h2>
-        <div id="capture-badge" class="status-badge" data-capture-state="idle">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="capture-label">Inaktiv</span>
+        <div class="hero-info">
+          <h2 id="hero-title" class="hero-title">BEREIT FÜR ANALYSE</h2>
+          <p id="hero-subtitle" class="hero-subtitle">Wähle einen Tab mit Audio und starte Capture</p>
+
+          <div class="hero-badges">
+            <div id="bpm-badge" class="telemetry-badge badge-bpm" data-pulsing="false">
+              <span class="beat-dot" aria-hidden="true"></span>
+              <span id="analysis-bpm" class="mono tabular">— BPM</span>
+            </div>
+            <div id="key-badge" class="telemetry-badge badge-key">
+              <span id="analysis-key" class="mono">— KEY</span>
+            </div>
+            <div id="genre-badge" class="telemetry-badge badge-genre">
+              <span class="mono">GENRE · PHASE 4</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      <dl class="meta-grid">
-        <div class="meta-row">
-          <dt>Quelle</dt>
-          <dd id="capture-source-value">—</dd>
+      <div
+        id="confidence-row"
+        class="confidence-row"
+        tabindex="0"
+        aria-describedby="confidence-tooltip"
+      >
+        <span class="telemetry-label mono">CONFIDENCE</span>
+        <div
+          id="confidence-track"
+          class="confidence-track"
+          role="progressbar"
+          aria-label="Analyse-Konfidenz"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div id="confidence-fill" class="confidence-fill"></div>
         </div>
-        <div class="meta-row">
-          <dt>Sample-Rate</dt>
-          <dd id="capture-sample-rate" class="mono">—</dd>
+        <span id="analysis-confidence" class="confidence-value mono tabular">—</span>
+        <span id="confidence-tooltip" class="studio-tooltip mono tabular" role="tooltip">Analyse-Konfidenz</span>
+      </div>
+    </section>
+
+    <section id="capture-card" class="studio-card capture-card" data-studio-state="idle" aria-live="polite">
+      <div class="card-header">
+        <h2 class="section-title mono">AUDIO CAPTURE</h2>
+        <div
+          id="capture-badge"
+          class="telemetry-pill"
+          data-capture-state="idle"
+          data-studio-state="idle"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="capture-label" class="mono">IDLE</span>
         </div>
-        <div class="meta-row">
-          <dt>Passthrough</dt>
-          <dd id="capture-passthrough">—</dd>
-        </div>
-      </dl>
+      </div>
+
+      <div class="vu-row">
+        <span class="telemetry-label mono">RMS</span>
+        <div
+          id="vu-meter"
+          class="vu-meter"
+          role="meter"
+          aria-label="Audio-Eingangspegel"
+          aria-valuemin="-54"
+          aria-valuemax="0"
+          aria-valuenow="-54"
+        ></div>
+        <span id="vu-db" class="vu-db mono tabular">-∞ dB</span>
+      </div>
+
+      <p id="capture-telemetry" class="capture-telemetry mono tabular">— · PASSTHROUGH OFF</p>
 
       <p id="capture-error" class="hint-box hint-box--error" hidden></p>
 
       <button type="button" id="capture-toggle-btn" class="capture-btn" data-action="start">
-        <span id="capture-toggle-label">Tab-Audio starten</span>
+        <span id="capture-toggle-label" class="mono">[ REC TAB AUDIO ]</span>
       </button>
     </section>
 
-    <section class="analysis-card" aria-live="polite">
-      <div class="capture-header">
-        <h2 class="section-title">Live-Analyse</h2>
-        <div id="analysis-badge" class="status-badge" data-analysis-state="idle">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="analysis-label">Bereit</span>
-        </div>
+    <section id="matching-card" class="studio-card matching-card" aria-live="polite">
+      <div class="card-header">
+        <h2 class="section-title mono">MATCHING TRACKS</h2>
+        <span id="matching-summary" class="matching-summary mono tabular">CAMELOT · ±3% BPM</span>
       </div>
 
-      <dl class="meta-grid">
-        <div class="meta-row">
-          <dt>Tempo (BPM)</dt>
-          <dd id="analysis-bpm" class="mono">—</dd>
-        </div>
-        <div class="meta-row">
-          <dt>Tonart (Key)</dt>
-          <dd id="analysis-key" class="mono">—</dd>
-        </div>
-        <div class="meta-row">
-          <dt>Konfidenz</dt>
-          <dd id="analysis-confidence" class="mono">—</dd>
-        </div>
-        <div class="meta-row">
-          <dt>Fenster</dt>
-          <dd id="analysis-window" class="mono">—</dd>
-        </div>
-      </dl>
-
-      <p id="analysis-hint" class="hint-box" hidden></p>
+      <div id="matching-body" class="matching-body">
+        <div id="matching-chips" class="matching-chips" hidden></div>
+        <p id="matching-note" class="matching-note">Starte Tab-Capture für harmonische Camelot- &amp; BPM-Empfehlungen (Track-Matches folgen in Phase 4).</p>
+      </div>
     </section>
-
-    <footer class="footer">Manifest V3 · Lokale WSL2-Brücke</footer>
   </main>
 
   <script type="module" src="popup.js"></script>

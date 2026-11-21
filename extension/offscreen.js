@@ -1,14 +1,20 @@
 import {
   MSG_TARGETS,
   MSG_TYPES,
+  PORT_NAMES,
   SLIDING_WINDOW_SEC,
+  VU_MIN_DB,
+  VU_UPDATE_INTERVAL_MS,
 } from "./shared/config.js";
 import { createAnalysisDispatcher } from "./offscreen/analysis_dispatcher.js";
 import { createCaptureAudioGraph } from "./offscreen/audio_graph.js";
 import { PcmRingBuffer } from "./offscreen/pcm_buffer.js";
+import { rmsToDb } from "./shared/vu_meter.js";
 
 let activeSession = null;
 let operationQueue = Promise.resolve();
+const vuPorts = new Set();
+let vuTimerId = null;
 
 function enqueue(task) {
   const nextOperation = operationQueue.then(task, task);
@@ -42,9 +48,73 @@ async function sendAnalysisUpdate(tabId, snapshot) {
   }
 }
 
+function stopVuMeterLoop() {
+  if (vuTimerId !== null) {
+    clearInterval(vuTimerId);
+    vuTimerId = null;
+  }
+}
+
+function disconnectAllVuPorts() {
+  stopVuMeterLoop();
+  for (const port of Array.from(vuPorts)) {
+    try {
+      port.postMessage({
+        type: "vu-level",
+        rms: 0,
+        db: VU_MIN_DB,
+        silent: true,
+      });
+    } catch {
+      // Port may already be closing
+    }
+    try {
+      port.disconnect();
+    } catch {
+      // Ignore already-disconnected ports
+    }
+    vuPorts.delete(port);
+  }
+}
+
+function broadcastVuSample() {
+  if (vuPorts.size === 0 || !activeSession?.graph) {
+    stopVuMeterLoop();
+    return;
+  }
+  const rms = activeSession.graph.measureRms();
+  const payload = {
+    type: "vu-level",
+    rms,
+    db: rmsToDb(rms, VU_MIN_DB),
+    silent: rms <= 1e-6,
+  };
+  for (const port of Array.from(vuPorts)) {
+    try {
+      port.postMessage(payload);
+    } catch {
+      vuPorts.delete(port);
+    }
+  }
+  if (vuPorts.size === 0) {
+    stopVuMeterLoop();
+  }
+}
+
+function startVuMeterLoopIfNeeded() {
+  if (vuPorts.size === 0 || !activeSession?.graph) {
+    return;
+  }
+  broadcastVuSample();
+  if (vuTimerId === null) {
+    vuTimerId = setInterval(broadcastVuSample, VU_UPDATE_INTERVAL_MS);
+  }
+}
+
 async function stopActiveCapture() {
   const session = activeSession;
   activeSession = null;
+  disconnectAllVuPorts();
   if (session?.dispatcher) {
     try {
       await session.dispatcher.stop();
@@ -66,6 +136,7 @@ async function handleUnexpectedStreamEnded(tabId) {
     activeSession = null;
   }
   if (sessionToStop) {
+    disconnectAllVuPorts();
     try {
       await sessionToStop.dispatcher?.stop();
     } catch {
@@ -162,6 +233,7 @@ async function startCaptureFromStreamId(streamId, tabId) {
     lastAnalysis: null,
   };
   dispatcher.start();
+  startVuMeterLoopIfNeeded();
 
   return {
     ok: true,
@@ -187,6 +259,7 @@ function getCurrentStatus() {
       audioContextState: null,
       bufferedSec: 0,
       lastAnalysis: null,
+      vuSubscribers: vuPorts.size,
     };
   }
 
@@ -197,8 +270,41 @@ function getCurrentStatus() {
     ...activeSession.graph.getInfo(),
     bufferedSec: activeSession.pcmBuffer?.durationSec ?? 0,
     lastAnalysis: activeSession.lastAnalysis ?? null,
+    vuSubscribers: vuPorts.size,
   };
 }
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.sender?.id !== chrome.runtime.id) {
+    return;
+  }
+  if (port.name !== PORT_NAMES.VU_METER) {
+    return;
+  }
+
+  vuPorts.add(port);
+  port.onDisconnect.addListener(() => {
+    vuPorts.delete(port);
+    if (vuPorts.size === 0) {
+      stopVuMeterLoop();
+    }
+  });
+
+  if (activeSession?.graph) {
+    startVuMeterLoopIfNeeded();
+  } else {
+    try {
+      port.postMessage({
+        type: "vu-level",
+        rms: 0,
+        db: VU_MIN_DB,
+        silent: true,
+      });
+    } catch {
+      vuPorts.delete(port);
+    }
+  }
+});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) {
