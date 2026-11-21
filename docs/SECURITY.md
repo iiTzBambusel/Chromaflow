@@ -38,7 +38,7 @@ Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Back
 ## Stufe 2: Extension-Sicherheit in Phase 2 (*Security by Design*)
 
 - [x] **Etappe 2.1 – Minimale Manifest-V3-Berechtigungen:** `host_permissions` strikt auf `http://localhost:8000/*` beschränken (kein `<all_urls>`), nur benötigte Permissions (`tabCapture`, `offscreen`, `storage`) ([manifest.json](extension/manifest.json), [test_manifest.py](tests/extension/test_manifest.py)).
-- [ ] **Etappe 2.3 – Sichere Session-IDs & Fehlerbehandlung:** Kryptografisch zufällige `session_id` via `crypto.randomUUID()` statt erratbarer Namen wie `"tab-1"`; sauberes Handling von HTTP `400`, `403`, `413` und `503` im Dispatcher.
+- [x] **Etappe 2.3 – Sichere Session-IDs & Fehlerbehandlung:** Kryptografisch zufällige `session_id` via `crypto.randomUUID()` im Arbeitsspeicher des Offscreen Documents (keine Persistenz in `chrome.storage.local`); sauberes Handling von HTTP `400`, `403`, `413`, `503` und lokalem Upload-Limit-Guard im Dispatcher ([analysis_dispatcher.js](extension/offscreen/analysis_dispatcher.js), [test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)).
 - [ ] **Etappe 2.4 – XSS-sicheres Popup UI:** Ausschließlich `textContent` / strukturierte DOM-APIs statt `innerHTML` verwenden; keine Inline-Scripts (strikte MV3-CSP).
 
 ---

@@ -105,10 +105,13 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
   - Erweiterte CSP-/Vertrags-Checks ([test_manifest.py](tests/extension/test_manifest.py)) & Chromium-E2E-Tests für Offscreen-Lifecycle und echten Web-Audio-Signalfluss ([test_e2e.py](tests/extension/test_e2e.py)).
   - Konzept-Dokument: [07_offscreen_tab_capture_passthrough.md](docs/concepts/07_offscreen_tab_capture_passthrough.md).
 
-- [ ] **Etappe 2.3: Audio-Sampling, Pufferung & Dispatcher** *(ca. 45 Min.)*
-  - Sliding-Window Pufferung (z. B. 5 Sekunden Fenster).
-  - Senden von Audiodaten an `POST /api/analyze` (Security: zufällige `session_id` via `crypto.randomUUID()`).
-  - Robuste Fehlerbehandlung (inkl. HTTP 400/403/413) und Reconnect-Logik.
+- [x] **Etappe 2.3: Audio-Sampling, Pufferung & Dispatcher** *(ca. 45 Min.)*
+  - `AudioWorkletProcessor` ([pcm_worklet.js](extension/offscreen/pcm_worklet.js)) für Mono-Downmix & Transferable-4096-Batches parallel zum hörbaren Passthrough ([audio_graph.js](extension/offscreen/audio_graph.js)).
+  - Dynamischer 5s-Sliding-Window-Ringpuffer, Anti-Aliasing-Resampling auf `22.05 kHz` (`OfflineAudioContext`) & 16-Bit-RIFF/WAVE-Encoder ([pcm_buffer.js](extension/offscreen/pcm_buffer.js)).
+  - Single-Flight-Dispatcher zu `POST /api/analyze` & `DELETE /api/sessions/{id}` mit `crypto.randomUUID()`, HTTP-`400`/`403`/`413`/`503`-Klassifizierung, lokalem `10 MiB`-Guard & Exponential-Backoff-Reconnect ([analysis_dispatcher.js](extension/offscreen/analysis_dispatcher.js)).
+  - MV3-State-Synchronisation (`offscreen.js` -> `background.js` mit Stale-Guard -> `chrome.storage.local`) & XSS-sichere Live-Analyse-Anzeige im Popup ([popup.html](extension/popup.html), [popup.js](extension/popup.js), [popup.css](extension/popup.css)).
+  - Statische/Vertrags-Checks ([test_manifest.py](tests/extension/test_manifest.py)) & Chromium-E2E-Tests ([test_e2e.py](tests/extension/test_e2e.py)).
+  - Konzept-Dokument: [08_audio_worklet_ring_buffer_dispatcher.md](docs/concepts/08_audio_worklet_ring_buffer_dispatcher.md).
 
 - [ ] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 45 Min.)*
   - Umsetzung des **Cyberpunk / Dark Studio Telemetry**-Layouts gemäß [STYLEGUIDE.md](docs/STYLEGUIDE.md) (`380 × max 580 px`, lokal gebündelte WOFF2-Fonts `Space Grotesk` + `JetBrains Mono`).
@@ -122,7 +125,8 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 - [ ] **Etappe 3.1: Live-Audio-Validierung & Toleranzoptimierung** *(ca. 45 Min.)*
   - End-to-End-Tests mit realen YouTube- und SoundCloud-Streams.
-  - Glättung der Ergebnisse (Moving Average zur Vermeidung von Sprüngen).
+  - Glättung der Ergebnisse (Moving Average / Median-Filter & Hysterese gegen Key-/BPM-Sprünge und Half-/Double-Time-Flips).
+  - DSP-Tuning auf reale Musik: harmonisch-perkussive Trennung (HPSS / `chroma_cqt`) für stabilere Tonarterkennung, realitätsnahe Confidence-Kalibrierung (statt ~30 %-Rohkorrelation) sowie nahtlose Chunk-Übergänge ohne Resampling-Randartefakte.
 
 ---
 
