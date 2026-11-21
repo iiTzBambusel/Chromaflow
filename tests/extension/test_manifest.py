@@ -15,8 +15,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EXTENSION_DIR = REPO_ROOT / "extension"
 MANIFEST_PATH = EXTENSION_DIR / "manifest.json"
 CONFIG_JS_PATH = EXTENSION_DIR / "shared" / "config.js"
+CAMELOT_JS_PATH = EXTENSION_DIR / "shared" / "camelot.js"
+VU_METER_JS_PATH = EXTENSION_DIR / "shared" / "vu_meter.js"
+FONTS_DIR = EXTENSION_DIR / "fonts"
 BACKGROUND_JS_PATH = EXTENSION_DIR / "background.js"
 POPUP_HTML_PATH = EXTENSION_DIR / "popup.html"
+POPUP_CSS_PATH = EXTENSION_DIR / "popup.css"
 POPUP_JS_PATH = EXTENSION_DIR / "popup.js"
 OFFSCREEN_HTML_PATH = EXTENSION_DIR / "offscreen.html"
 OFFSCREEN_JS_PATH = EXTENSION_DIR / "offscreen.js"
@@ -176,7 +180,7 @@ def test_offscreen_html_csp_and_asset_hygiene() -> None:
 def test_extension_js_static_security_and_imports() -> None:
     """Verify extension JS avoids XSS sinks, resolves ES imports, and uses MV3 onMessage properly."""
     js_files = sorted(EXTENSION_DIR.rglob("*.js"))
-    assert len(js_files) >= 8
+    assert len(js_files) >= 10
 
     forbidden_patterns = (
         r"\.innerHTML\b",
@@ -366,3 +370,51 @@ def test_backend_analyze_and_session_contracts_match_extension_config() -> None:
         headers={"Origin": ext_origin},
     )
     assert del_again.status_code == 404
+
+
+def test_popup_css_local_fonts_and_styleguide_contracts() -> None:
+    """Verify popup.css bundles local OFL WOFF2 fonts, zero external URLs, and styleguide invariants."""
+    assert (FONTS_DIR / "OFL.txt").is_file(), "Missing OFL font license notice in extension/fonts/OFL.txt."
+
+    css_src = POPUP_CSS_PATH.read_text(encoding="utf-8")
+    assert not re.search(r"(?:https?:)?//", css_src), (
+        "External URLs are forbidden in extension/popup.css under MV3 CSP."
+    )
+
+    font_urls = re.findall(r'url\(["\']?([^)"\']+)["\']?\)', css_src)
+    assert len(font_urls) >= 2, "Expected local @font-face WOFF2 references in popup.css."
+    for rel_url in font_urls:
+        font_path = _resolve_extension_asset(rel_url)
+        font_path.relative_to(FONTS_DIR.resolve())
+        assert font_path.is_file(), f"Missing bundled font asset: {rel_url}"
+        raw = font_path.read_bytes()
+        assert raw.startswith(b"wOF2") and len(raw) > 1000, (
+            f"Font file {rel_url} is not a valid WOFF2 binary."
+        )
+
+    for token in (
+        "--bg-canvas",
+        "--neon-cyan",
+        "--neon-magenta",
+        "--cyber-yellow",
+        "--beat-duration",
+        "tabular-nums",
+        "prefers-reduced-motion",
+    ):
+        assert token in css_src, f"Expected styleguide/a11y token {token!r} in popup.css."
+
+
+def test_camelot_vu_meter_and_port_security_contracts() -> None:
+    """Verify Camelot/VU pure modules, runtime.onConnect sender guard, and disconnect safety."""
+    for path in (CAMELOT_JS_PATH, VU_METER_JS_PATH):
+        assert path.is_file(), f"Missing extension shared module: {path.name}"
+
+    offscreen_src = OFFSCREEN_JS_PATH.read_text(encoding="utf-8")
+    assert "chrome.runtime.onConnect.addListener" in offscreen_src
+    assert "port.sender?.id !== chrome.runtime.id" in offscreen_src
+    assert "PORT_NAMES.VU_METER" in offscreen_src
+
+    popup_src = POPUP_JS_PATH.read_text(encoding="utf-8")
+    assert "chrome.runtime.connect" in popup_src
+    assert "chrome.runtime.lastError" in popup_src
+    assert "document.createElement" in popup_src

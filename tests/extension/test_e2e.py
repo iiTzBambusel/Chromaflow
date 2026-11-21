@@ -196,8 +196,16 @@ def test_extension_e2e_offline_online_recovery_and_contract_check(
         if not port_free:
             # Port 8000 already hosts a live backend; verify online contract cleanly.
             _wait_until_settled(page, "online")
-            assert page.locator("#status-label").text_content() == "Verbunden"
+            assert page.locator("#status-label").text_content() == "ONLINE"
+            assert re.fullmatch(
+                r"· \d+ms", page.locator("#header-latency").text_content() or ""
+            )
+            assert not page.locator("#diagnostics-drawer").is_visible()
+            page.locator("#status-badge").click()
+            assert page.locator("#diagnostics-drawer").is_visible()
             assert page.locator("#service-value").text_content() == "chromaflow-backend"
+            page.locator("#status-badge").click()
+            assert not page.locator("#diagnostics-drawer").is_visible()
             snapshot, badge = _read_storage_and_badge(page)
             assert snapshot["state"] == "online"
             assert badge == "OK"
@@ -206,9 +214,12 @@ def test_extension_e2e_offline_online_recovery_and_contract_check(
                 "Port 8000 already occupied; verified live online flow only (skipped offline/contract subphases)."
             )
 
-        # Phase 1: Backend offline on initial open
+        # Phase 1: Backend offline on initial open -> diagnostics drawer auto-expands
         _wait_until_settled(page, "offline")
-        assert page.locator("#status-label").text_content() == "Offline"
+        assert page.locator("#status-label").text_content() == "OFFLINE"
+        assert not page.locator("#header-latency").is_visible()
+        drawer_locator = page.locator("#diagnostics-drawer")
+        assert drawer_locator.is_visible()
         assert page.locator("#service-value").text_content() == "—"
         hint_locator = page.locator("#hint-box")
         assert hint_locator.is_visible()
@@ -217,35 +228,62 @@ def test_extension_e2e_offline_online_recovery_and_contract_check(
         assert snapshot["state"] == "offline"
         assert badge == "OFF"
 
-        # Phase 2: Start real FastAPI backend and click refresh
+        # Toggle drawer manually while OFFLINE -> OFFLINE->ONLINE transition must still auto-collapse it
+        page.locator("#status-badge").click()
+        assert not drawer_locator.is_visible()
+        page.locator("#status-badge").click()
+        assert drawer_locator.is_visible()
+
+        # Phase 2: Start real FastAPI backend and click refresh -> drawer collapses on recovery + manual toggle works
         with _run_backend_on_port_8000():
             page.locator("#refresh-btn").click()
             _wait_until_settled(page, "online")
 
-            assert page.locator("#status-label").text_content() == "Verbunden"
+            assert page.locator("#status-label").text_content() == "ONLINE"
+            assert re.fullmatch(
+                r"· \d+ms", page.locator("#header-latency").text_content() or ""
+            )
+            assert not drawer_locator.is_visible()
+
+            page.locator("#status-badge").click()
+            assert drawer_locator.is_visible()
+            assert page.locator("#status-badge").get_attribute("aria-expanded") == "true"
             assert page.locator("#service-value").text_content() == "chromaflow-backend"
             latency_text = page.locator("#latency-value").text_content() or ""
             assert re.fullmatch(r"\d+ ms", latency_text)
             assert not hint_locator.is_visible()
+
+            page.locator("#status-badge").click()
+            assert not drawer_locator.is_visible()
+            assert page.locator("#status-badge").get_attribute("aria-expanded") == "false"
 
             snapshot, badge = _read_storage_and_badge(page)
             assert snapshot["state"] == "online"
             assert snapshot["service"] == "chromaflow-backend"
             assert badge == "OK"
 
-        # Phase 3: Backend stopped -> clean fallback to offline
+        # Phase 3: Backend stopped -> clean fallback to offline + drawer re-opens automatically
         page.locator("#refresh-btn").click()
         _wait_until_settled(page, "offline")
-        assert page.locator("#status-label").text_content() == "Offline"
+        assert page.locator("#status-label").text_content() == "OFFLINE"
+        assert drawer_locator.is_visible()
+        assert hint_locator.is_visible()
         snapshot, badge = _read_storage_and_badge(page)
         assert snapshot["state"] == "offline"
         assert badge == "OFF"
 
-        # Phase 4: Foreign server on port 8000 -> contract mismatch error
+        # Toggle drawer manually while OFFLINE -> OFFLINE->ONLINE transition must still auto-collapse it
+        page.locator("#status-badge").click()
+        assert not drawer_locator.is_visible()
+        page.locator("#status-badge").click()
+        assert drawer_locator.is_visible()
+
+        # Phase 4: Foreign server on port 8000 -> contract mismatch error + drawer visible
         with _run_wrong_service_on_port_8000():
             page.locator("#refresh-btn").click()
             _wait_until_settled(page, "error")
-            assert page.locator("#status-label").text_content() == "Vertragsfehler"
+            assert page.locator("#status-label").text_content() == "ERROR"
+            assert drawer_locator.is_visible()
             assert hint_locator.is_visible()
             assert "chromaflow-backend" in (hint_locator.text_content() or "")
             snapshot, badge = _read_storage_and_badge(page)
@@ -275,8 +313,10 @@ def test_extension_e2e_offscreen_lifecycle_reconciliation_and_capture_ui(
         page.locator('#capture-badge[data-capture-state="idle"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#capture-label").text_content() == "Inaktiv"
-        assert page.locator("#capture-toggle-label").text_content() == "Tab-Audio starten"
+        assert page.locator("#capture-label").text_content() == "IDLE"
+        assert page.locator("#capture-toggle-label").text_content() == "[ REC TAB AUDIO ]"
+        assert page.locator("#capture-telemetry").text_content() == "— · PASSTHROUGH OFF"
+        assert page.locator("#hero-title").text_content() == "BEREIT FÜR ANALYSE"
         assert _count_offscreen_contexts(page) == 0
 
         # 2. Clicking start on extension page fails gracefully without leaking an offscreen doc
@@ -352,10 +392,14 @@ def test_extension_e2e_offscreen_lifecycle_reconciliation_and_capture_ui(
         page.locator('#capture-badge[data-capture-state="capturing"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#capture-source-value").text_content() == "Tab #77"
-        assert page.locator("#capture-sample-rate").text_content() == "48.0 kHz (2 Ch)"
-        assert page.locator("#capture-passthrough").text_content() == "Aktiv (Hörbar)"
-        assert page.locator("#capture-toggle-label").text_content() == "Capture stoppen"
+        assert page.locator("#capture-label").text_content() == "CAPTURING"
+        assert (
+            page.locator("#capture-telemetry").text_content()
+            == "48.0 kHz · 2 Ch · PASSTHROUGH ON · TAB #77"
+        )
+        assert page.locator("#hero-title").text_content() == "LIVE AUDIO STREAM"
+        assert "Tab #77" in (page.locator("#hero-subtitle").text_content() or "")
+        assert page.locator("#capture-toggle-label").text_content() == "[ STOP CAPTURE ]"
         page.wait_for_function(
             "async () => (await chrome.action.getBadgeText({})) === 'LIVE'",
             timeout=10000,
@@ -368,7 +412,8 @@ def test_extension_e2e_offscreen_lifecycle_reconciliation_and_capture_ui(
         page.locator('#capture-badge[data-capture-state="idle"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#capture-toggle-label").text_content() == "Tab-Audio starten"
+        assert page.locator("#capture-label").text_content() == "IDLE"
+        assert page.locator("#capture-toggle-label").text_content() == "[ REC TAB AUDIO ]"
         page.wait_for_function(
             "async () => (await chrome.action.getBadgeText({})) !== 'LIVE'",
             timeout=10000,
@@ -1019,7 +1064,7 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
         assert rec_updates[3]["bpm"] == 128.0
         assert rec_updates[3]["key"] == "A Minor"
 
-        # 4. Verify popup live analysis rendering across all states and clean STOP_CAPTURE reset
+        # 4. Verify popup studio UI rendering across all analysis states and clean STOP_CAPTURE reset
         page.evaluate(
             """async () => {
                 await chrome.storage.local.set({
@@ -1028,6 +1073,8 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
                         bpm: null,
                         key: 'A Minor',
                         confidence: 0.72,
+                        keyConfidence: 0.72,
+                        bpmConfidence: null,
                         duration: 1.5,
                         sampleRate: 22050,
                         bufferedSec: 1.5
@@ -1035,12 +1082,12 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
                 });
             }"""
         )
-        page.locator('#analysis-badge[data-analysis-state="buffering"]').wait_for(
+        page.locator('#capture-badge[data-studio-state="buffering"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#analysis-label").text_content() == "Puffert…"
+        assert page.locator("#capture-label").text_content() == "BUFFERING"
         assert page.locator("#analysis-bpm").text_content() == "SYNC…"
-        assert page.locator("#analysis-key").text_content() == "A Minor"
+        assert page.locator("#analysis-key").text_content() == "A Minor · 8A"
 
         page.evaluate(
             """async () => {
@@ -1050,6 +1097,8 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
                         bpm: 128.4,
                         key: 'A Minor',
                         confidence: 0.91,
+                        keyConfidence: 0.90,
+                        bpmConfidence: 0.92,
                         duration: 5.0,
                         sampleRate: 22050,
                         bufferedSec: 5.0
@@ -1057,15 +1106,18 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
                 });
             }"""
         )
-        page.locator('#analysis-badge[data-analysis-state="ok"]').wait_for(
+        page.locator('#capture-badge[data-studio-state="capturing"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#analysis-label").text_content() == "Aktiv"
-        assert page.locator("#analysis-bpm").text_content() == "128.4 BPM"
-        assert page.locator("#analysis-key").text_content() == "A Minor"
-        assert page.locator("#analysis-confidence").text_content() == "91 %"
-        assert page.locator("#analysis-window").text_content() == "5.0 s @ 22.05 kHz"
-        assert not page.locator("#analysis-hint").is_visible()
+        assert page.locator("#capture-label").text_content() == "CAPTURING"
+        assert page.locator("#analysis-bpm").text_content() == "128 BPM"
+        assert page.locator("#analysis-key").text_content() == "A Minor · 8A"
+        assert page.locator("#analysis-confidence").text_content() == "91%"
+        assert "5.0 s @ 22.05 kHz" in (page.locator("#capture-telemetry").text_content() or "")
+        assert page.locator("#matching-summary").text_content() == "7A · 8A · 9A · 8B · ±3%"
+        assert page.locator("#matching-chips").is_visible()
+        assert page.locator("#matching-chips .match-chip").count() == 5
+        assert not page.locator("#capture-error").is_visible()
 
         page.evaluate(
             """async () => {
@@ -1081,11 +1133,13 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
                 });
             }"""
         )
-        page.locator('#analysis-badge[data-analysis-state="silent"]').wait_for(
+        page.locator('#capture-badge[data-studio-state="silent"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#analysis-hint").is_visible()
-        assert "Kein Audiosignal" in (page.locator("#analysis-hint").text_content() or "")
+        assert page.locator("#capture-label").text_content() == "SILENT"
+        assert page.locator("#capture-error").is_visible()
+        assert "Kein Audiosignal" in (page.locator("#capture-error").text_content() or "")
+        assert page.locator("#analysis-key").text_content() == "— KEY"
 
         page.evaluate(
             """async () => {
@@ -1100,22 +1154,371 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
                 });
             }"""
         )
-        page.locator('#analysis-badge[data-analysis-state="error"]').wait_for(
+        page.locator('#capture-badge[data-studio-state="error"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#analysis-hint").is_visible()
-        assert "HTTP 403" in (page.locator("#analysis-hint").text_content() or "")
+        assert page.locator("#capture-label").text_content() == "ERROR"
+        assert page.locator("#capture-error").is_visible()
+        assert "HTTP 403" in (page.locator("#capture-error").text_content() or "")
 
         stop_res = page.evaluate(
             "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
         )
         assert stop_res["state"] == "idle"
-        page.locator('#analysis-badge[data-analysis-state="idle"]').wait_for(
+        page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
             state="visible", timeout=10000
         )
-        assert page.locator("#analysis-label").text_content() == "Bereit"
-        assert page.locator("#analysis-bpm").text_content() == "—"
-        assert page.locator("#analysis-key").text_content() == "—"
-        assert not page.locator("#analysis-hint").is_visible()
+        assert page.locator("#capture-label").text_content() == "IDLE"
+        assert page.locator("#analysis-bpm").text_content() == "— BPM"
+        assert page.locator("#analysis-key").text_content() == "— KEY"
+        assert page.locator("#analysis-confidence").text_content() == "—"
+        assert not page.locator("#capture-error").is_visible()
+        assert not page.locator("#matching-chips").is_visible()
+
+        assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+
+
+def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
+    tmp_path: Path,
+) -> None:
+    """Verify 380x580 studio layout, local WOFF2 fonts, Camelot mapping, VU scaling, XSS safety, beat pulse, and runtime.connect VU port."""
+    with _open_extension_context(tmp_path) as (context, extension_id):
+        page = context.new_page()
+        page.set_viewport_size({"width": 380, "height": 580})
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(f"chrome-extension://{extension_id}/popup.html")
+        page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
+            state="visible", timeout=10000
+        )
+
+        # 1. Verify bundled WOFF2 fonts loaded + dimensions <= 380x580 even with drawer & error open
+        fonts_and_bounds = page.evaluate(
+            """async () => {
+                await document.fonts.ready;
+                const loadedFamilies = Array.from(document.fonts)
+                    .filter((f) => f.status === 'loaded')
+                    .map((f) => f.family.replace(/["']/g, ''));
+
+                const shell = document.querySelector('.popup-shell');
+                const collapsedDims = {
+                    scrollWidth: document.documentElement.scrollWidth,
+                    scrollHeight: document.documentElement.scrollHeight,
+                    shellHeight: shell.getBoundingClientRect().height,
+                };
+
+                // Open drawer AND force an analysis error banner simultaneously to test worst-case height
+                document.getElementById('diagnostics-drawer').hidden = false;
+                document.getElementById('hint-box').textContent = 'Starte in WSL2: python3 backend/main.py';
+                document.getElementById('hint-box').hidden = false;
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'ok',
+                        bpm: 128,
+                        key: 'A Minor',
+                        confidence: 0.91,
+                        keyConfidence: 0.9,
+                        bpmConfidence: 0.92,
+                        duration: 5.0,
+                        sampleRate: 22050,
+                    }
+                });
+                await new Promise((r) => setTimeout(r, 80));
+                const expandedWithChipsDims = {
+                    scrollWidth: document.documentElement.scrollWidth,
+                    scrollHeight: document.documentElement.scrollHeight,
+                    shellHeight: shell.getBoundingClientRect().height,
+                };
+
+                document.getElementById('capture-error').textContent = 'Tab-Audio-Capture fehlgeschlagen.';
+                document.getElementById('capture-error').hidden = false;
+                const worstCaseDims = {
+                    scrollWidth: document.documentElement.scrollWidth,
+                    scrollHeight: document.documentElement.scrollHeight,
+                    shellHeight: shell.getBoundingClientRect().height,
+                };
+
+                return {
+                    loadedFamilies,
+                    collapsedDims,
+                    expandedWithChipsDims,
+                    worstCaseDims,
+                };
+            }"""
+        )
+        assert "Space Grotesk" in fonts_and_bounds["loadedFamilies"]
+        assert "JetBrains Mono" in fonts_and_bounds["loadedFamilies"]
+        for key in ("collapsedDims", "expandedWithChipsDims", "worstCaseDims"):
+            dims = fonts_and_bounds[key]
+            assert dims["scrollWidth"] <= 380, f"{key} overflowed width: {dims}"
+            assert dims["scrollHeight"] <= 580, f"{key} overflowed height: {dims}"
+
+        # 2. Verify Camelot Wheel (all 24 keys, enharmonics, wrap-around) & VU-Meter pure helpers
+        module_checks = page.evaluate(
+            """async () => {
+                const camelot = await import('./shared/camelot.js');
+                const vu = await import('./shared/vu_meter.js');
+
+                const allKeysMapped = Object.keys(camelot.CAMELOT_BY_KEY).map((key) => ({
+                    key,
+                    mapped: camelot.keyToCamelot(key),
+                }));
+
+                const segmentsZones = Array.from({ length: 24 }, (_, idx) =>
+                    vu.getSegmentZone(idx, 24)
+                );
+
+                return {
+                    count24: Object.keys(camelot.CAMELOT_BY_KEY).length,
+                    allValid: allKeysMapped.every((e) => e.mapped && e.mapped.code === camelot.CAMELOT_BY_KEY[e.key]),
+                    abMinor: camelot.formatKeyWithCamelot('Ab Minor'),
+                    ebMajor: camelot.formatKeyWithCamelot('Eb Major'),
+                    bbMajor: camelot.formatKeyWithCamelot('Bb Major'),
+                    dbMajor: camelot.formatKeyWithCamelot('Db Major'),
+                    gbMajor: camelot.formatKeyWithCamelot('Gb Major'),
+                    wrap1A: camelot.getHarmonicMatches('G# Minor').map((m) => m.code),
+                    wrap12B: camelot.getHarmonicMatches('E Major').map((m) => m.code),
+                    bpmRange128: camelot.computeBpmMatchRange(128),
+                    dbSilent: vu.rmsToDb(0),
+                    dbFullScale: vu.rmsToDb(1),
+                    litSilent: vu.dbToLitSegments(-54),
+                    litLow: vu.dbToLitSegments(-30),
+                    litMid: vu.dbToLitSegments(-26),
+                    litPeak: vu.dbToLitSegments(-14),
+                    litFull: vu.dbToLitSegments(-6),
+                    readoutActive: vu.formatDbReadout(-12.4, { active: true }),
+                    readoutIdle: vu.formatDbReadout(-12.4, { active: false }),
+                    segmentsZones,
+                };
+            }"""
+        )
+        assert module_checks["count24"] == 24
+        assert module_checks["allValid"] is True
+        assert module_checks["abMinor"] == "G# Minor · 1A"
+        assert module_checks["ebMajor"] == "D# Major · 5B"
+        assert module_checks["bbMajor"] == "A# Major · 6B"
+        assert module_checks["dbMajor"] == "C# Major · 3B"
+        assert module_checks["gbMajor"] == "F# Major · 2B"
+        assert module_checks["wrap1A"] == ["12A", "1A", "2A", "1B"]
+        assert module_checks["wrap12B"] == ["11B", "12B", "1B", "12A"]
+        assert module_checks["bpmRange128"] == {
+            "center": 128,
+            "min": 124,
+            "max": 132,
+            "tolerancePercent": 3,
+        }
+        assert module_checks["dbSilent"] == -54
+        assert module_checks["dbFullScale"] == 0
+        assert module_checks["litSilent"] == 0
+        assert module_checks["litLow"] == 12
+        assert module_checks["litMid"] == 14
+        assert module_checks["litPeak"] == 20
+        assert module_checks["litFull"] == 24
+        assert module_checks["readoutActive"] == "-12 dB"
+        assert module_checks["readoutIdle"] == "-∞ dB"
+        assert module_checks["segmentsZones"][:14] == ["low"] * 14
+        assert module_checks["segmentsZones"][14:20] == ["mid"] * 6
+        assert module_checks["segmentsZones"][20:] == ["peak"] * 4
+
+        # 3. Verify BPM beat pulse + confidence bar + live CSS tooltip + prefers-reduced-motion fallback
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'ok',
+                        bpm: 120.2,
+                        key: 'A Minor',
+                        confidence: 0.91,
+                        keyConfidence: 0.9,
+                        bpmConfidence: 0.92,
+                        duration: 5.0,
+                        sampleRate: 22050
+                    }
+                });
+            }"""
+        )
+        page.locator('#bpm-badge[data-pulsing="true"]').wait_for(
+            state="visible", timeout=10000
+        )
+        pulse_check = page.evaluate(
+            """() => {
+                const badge = document.getElementById('bpm-badge');
+                const dot = badge.querySelector('.beat-dot');
+                const fill = document.getElementById('confidence-fill');
+                const tooltipEl = document.getElementById('confidence-tooltip');
+                return {
+                    cssBpmVar: badge.style.getPropertyValue('--bpm'),
+                    animationName: getComputedStyle(dot).animationName,
+                    fillWidth: fill.style.width,
+                    tooltip: tooltipEl.textContent,
+                    rowHasNativeTitle: document.getElementById('confidence-row').hasAttribute('title'),
+                };
+            }"""
+        )
+        assert pulse_check["cssBpmVar"] == "120"
+        assert pulse_check["animationName"] == "beat-pulse"
+        assert pulse_check["fillWidth"] == "91%"
+        assert pulse_check["tooltip"] == "Key: 90% · BPM: 92%"
+        assert pulse_check["rowHasNativeTitle"] is False
+
+        # Live update refreshes custom tooltip text dynamically
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'ok',
+                        bpm: 120.2,
+                        key: 'A Minor',
+                        confidence: 0.83,
+                        keyConfidence: 0.8,
+                        bpmConfidence: 0.85,
+                        duration: 5.0,
+                        sampleRate: 22050
+                    }
+                });
+            }"""
+        )
+        page.wait_for_function(
+            "() => document.getElementById('confidence-tooltip').textContent === 'Key: 80% · BPM: 85%'",
+            timeout=10000,
+        )
+
+        page.emulate_media(reduced_motion="reduce")
+        reduced_anim = page.evaluate(
+            "() => getComputedStyle(document.querySelector('#bpm-badge .beat-dot')).animationName"
+        )
+        assert reduced_anim == "none"
+        page.emulate_media(reduced_motion="no-preference")
+
+        # 4. Verify XSS injection payloads render strictly as literal text
+        xss_payload = '<img src=x onerror="window.__chromaflowXss=1">'
+        page.evaluate(
+            """async (payload) => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'ok',
+                        bpm: 124,
+                        key: payload,
+                        confidence: 0.5,
+                        duration: 3.0,
+                        sampleRate: 22050
+                    }
+                });
+            }""",
+            xss_payload,
+        )
+        page.wait_for_function(
+            "() => document.getElementById('analysis-key').textContent.includes('<img')",
+            timeout=10000,
+        )
+        page.evaluate(
+            """async (payload) => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'error',
+                        error: payload
+                    }
+                });
+            }""",
+            xss_payload,
+        )
+        page.locator('#capture-badge[data-studio-state="error"]').wait_for(
+            state="visible", timeout=10000
+        )
+        xss_state = page.evaluate(
+            """() => ({
+                marker: window.__chromaflowXss,
+                imgCount: document.querySelectorAll('img').length,
+                errorText: document.getElementById('capture-error').textContent,
+            })"""
+        )
+        assert xss_state["marker"] is None
+        assert xss_state["imgCount"] == 0
+        assert xss_state["errorText"] == xss_payload
+
+        # 5. Verify real chrome.runtime.connect VU-meter port lifecycle between popup and offscreen
+        page.evaluate(
+            "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
+        )
+        page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
+            state="visible", timeout=10000
+        )
+        page.evaluate(
+            """async () => {
+                await chrome.offscreen.createDocument({
+                    url: 'offscreen.html',
+                    reasons: ['USER_MEDIA'],
+                    justification: 'E2E VU meter port lifecycle check'
+                });
+            }"""
+        )
+        status_before = page.evaluate(
+            "async () => await chrome.runtime.sendMessage({ target: 'offscreen', type: 'chromaflow:offscreen-get-status' })"
+        )
+        assert status_before["vuSubscribers"] == 0
+
+        # Simulate active captureState so popup opens chrome.runtime.connect('chromaflow:vu-meter')
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    captureState: {
+                        state: 'capturing',
+                        tabId: 99,
+                        sampleRate: 96000,
+                        channelCount: 2,
+                        passthroughActive: true,
+                        startedAt: new Date().toISOString(),
+                        error: null,
+                        updatedAt: new Date().toISOString()
+                    }
+                });
+            }"""
+        )
+        page.wait_for_function(
+            """async () => {
+                const st = await chrome.runtime.sendMessage({
+                    target: 'offscreen',
+                    type: 'chromaflow:offscreen-get-status'
+                });
+                return st && st.vuSubscribers === 1;
+            }""",
+            timeout=10000,
+        )
+
+        # Verify 24 DOM VU segments and exact color-zone distribution
+        vu_dom = page.evaluate(
+            """() => {
+                const segs = Array.from(document.querySelectorAll('#vu-meter .vu-seg'));
+                return segs.map((s) => s.dataset.zone);
+            }"""
+        )
+        assert len(vu_dom) == 24
+        assert vu_dom[:14] == ["low"] * 14
+        assert vu_dom[14:20] == ["mid"] * 6
+        assert vu_dom[20:] == ["peak"] * 4
+
+        # Simulate popup closing via pagehide -> port disconnects -> vuSubscribers drops back to 0
+        page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
+        page.wait_for_function(
+            """async () => {
+                const st = await chrome.runtime.sendMessage({
+                    target: 'offscreen',
+                    type: 'chromaflow:offscreen-get-status'
+                });
+                return st && st.vuSubscribers === 0;
+            }""",
+            timeout=10000,
+        )
+
+        # Stop capture cleans up offscreen doc and resets VU readout
+        page.evaluate(
+            "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
+        )
+        page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert _count_offscreen_contexts(page) == 0
+        assert page.locator("#vu-db").text_content() == "-∞ dB"
 
         assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
