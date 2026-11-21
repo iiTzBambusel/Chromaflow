@@ -9,10 +9,10 @@ Dieses Dokument beschreibt die theoretischen, ergonomischen und programmtechnisc
 ### Zweikanal-State-Management: Persistenter Storage vs. Ephemerer Port
 
 Im Browser-Popup treffen zwei völlig unterschiedliche Datenströme aufeinander:
-1. **Langsame Zustandsänderungen (~0,5–2 Hz):** Healthcheck (`ONLINE` / `OFFLINE` / `ERROR`), Capture-Lifecycle (`IDLE` / `CAPTURING`) sowie die alle `1.5 s` eintreffenden Analyse-Snapshots (`BPM`, `Key`, `Confidence`). Diese Daten müssen erhalten bleiben, wenn der Nutzer das Popup schließt und später erneut öffnet → sie fließen über [background.js](extension/background.js) in **`chrome.storage.local`** und triggern im offenen Popup `chrome.storage.onChanged`.
+1. **Langsame Zustandsänderungen (~0,5–2 Hz):** Healthcheck (`ONLINE` / `OFFLINE` / `ERROR`), Capture-Lifecycle (`IDLE` / `CAPTURING`) sowie die alle `1.5 s` eintreffenden Analyse-Snapshots (`BPM`, `Key`, `Confidence`). Diese Daten müssen erhalten bleiben, wenn der Nutzer das Popup schließt und später erneut öffnet → sie fließen über [background.js](../../extension/background.js) in **`chrome.storage.local`** und triggern im offenen Popup `chrome.storage.onChanged`.
 2. **Schnelle Audio-Pegel-Telemetrie (20 Hz / alle 50 ms):** Für ein flüssig reagierendes Studio-VU-Meter darf **nicht** 20-mal pro Sekunde auf die Festplatte (`chrome.storage.local`) geschrieben werden. Zudem soll das Pegel-Messen **0 % Extra-CPU** kosten, solange das Popup geschlossen ist.
 
-Deshalb nutzt das VU-Meter einen **ephemeren Langlebigen Port** (`chrome.runtime.connect({ name: "chromaflow:vu-meter" })`) direkt zwischen [popup.js](extension/popup.js) und [offscreen.js](extension/offscreen.js):
+Deshalb nutzt das VU-Meter einen **ephemeren Langlebigen Port** (`chrome.runtime.connect({ name: "chromaflow:vu-meter" })`) direkt zwischen [popup.js](../../extension/popup.js) und [offscreen.js](../../extension/offscreen.js):
 
 ```mermaid
 flowchart LR
@@ -43,7 +43,7 @@ Sobald der Nutzer das Popup schließt (`pagehide` bzw. Fenster schließen), feue
 
 ### Digitale Pegel-Messung (`RMS` → `dBFS` → 24-Segment-LED-Skala)
 
-Das menschliche Gehör empfindet Lautstärke logarithmisch, nicht linear. Ein linearer RMS-Wert $x_{\text{RMS}} \in (0, 1]$ aus [audio_graph.js](extension/offscreen/audio_graph.js) wird deshalb in **Dezibel Full Scale ($\text{dBFS}$)** umgerechnet:
+Das menschliche Gehör empfindet Lautstärke logarithmisch, nicht linear. Ein linearer RMS-Wert $x_{\text{RMS}} \in (0, 1]$ aus [audio_graph.js](../../extension/offscreen/audio_graph.js) wird deshalb in **Dezibel Full Scale ($\text{dBFS}$)** umgerechnet:
 
 $$L_{\text{dBFS}} = 20 \cdot \log_{10}(x_{\text{RMS}})$$
 
@@ -84,17 +84,17 @@ Ergänzend begrenzt der **`±3 %`-BPM-Korridor** Tempo-Sprünge beim Pitch-Adjus
 
 ## 2. Programmtechnische Code-Analyse (Code Deep Dive)
 
-* **Enharmonische Normalisierung & Ring-Arithmetik in [camelot.js](extension/shared/camelot.js):**
-  * `normalizeKeyName()` bereinigt per RegExp `^([A-Ga-g])([#b]?)\s+(Major|Minor|Maj|Min)$` Schreibweisen und mappt Flat-Aliase (`Ab`→`G#`, `Bb`→`A#`, `Eb`→`D#`, `Db`→`C#`, `Gb`→`F#`, `Cb`→`B`) über `ENHARMONIC_TONIC_MAP` auf exakt jene 24 kanonischen Kreuz-Tonarten aus [key_detector.py](backend/dsp/key_detector.py).
+* **Enharmonische Normalisierung & Ring-Arithmetik in [camelot.js](../../extension/shared/camelot.js):**
+  * `normalizeKeyName()` bereinigt per RegExp `^([A-Ga-g])([#b]?)\s+(Major|Minor|Maj|Min)$` Schreibweisen und mappt Flat-Aliase (`Ab`→`G#`, `Bb`→`A#`, `Eb`→`D#`, `Db`→`C#`, `Gb`→`F#`, `Cb`→`B`) über `ENHARMONIC_TONIC_MAP` auf exakt jene 24 kanonischen Kreuz-Tonarten aus [key_detector.py](../../backend/dsp/key_detector.py).
   * `wrapCamelotNumber(num)` berechnet `((num - 1 + 12) % 12) + 1`, sodass `1 - 1` ohne negative Modulo-Falle in JavaScript sauber auf `12` und `12 + 1` auf `1` rollt.
   * `formatKeyWithCamelot(rawKey)` reicht unbekannte nicht-leere Strings unverändert weiter — im Verbund mit `textContent` bleiben damit sogar HTML-Strings in Tests sichtbar, werden aber niemals geparst.
-* **Zustandsbehaftetes Peak-Hold-Closure in [vu_meter.js](extension/shared/vu_meter.js):**
+* **Zustandsbehaftetes Peak-Hold-Closure in [vu_meter.js](../../extension/shared/vu_meter.js):**
   * `createPeakHoldState()` kapselt `heldIndex` und `remainingHold` privat im Closure und exportiert `{ update, reset, get peakIndex }` mit nativem ES-Getter, sodass kein Aufrufer inkonsistente Haltezähler von außen überschreiben kann.
   * `getSegmentZone()` und `dbToLitSegments()` sind komplett DOM-freie reine Funktionen (*Pure Functions*), die identisch von `offscreen.js` (Umrechnung in `dBFS`), `popup.js` (LED-Rendering) und Playwright-Tests importiert werden.
-* **Port-Multiplexing & Ressourcen-Cleanup in [offscreen.js](extension/offscreen.js):**
+* **Port-Multiplexing & Ressourcen-Cleanup in [offscreen.js](../../extension/offscreen.js):**
   * `vuPorts = new Set()` verwaltet beliebig viele verbundene Extension-Views; ein einziger `setInterval(..., 50)`-Timer bedient alle Ports über `Array.from(vuPorts)` (Schutz gegen Iteration während `Set.delete` bei Port-Fehler).
   * Der Security-Guard `if (port.sender?.id !== chrome.runtime.id) return;` blockt Port-Verbindungen außerhalb der eigenen Extension-ID ab; sowohl `stopActiveCapture()` als auch `handleUnexpectedStreamEnded()` rufen `disconnectAllVuPorts()` auf.
-* **Studio-Zustandsauflösung, Drawer-Steuerung & XSS-sichere Chip-DOM-Erzeugung in [popup.js](extension/popup.js):**
+* **Studio-Zustandsauflösung, Drawer-Steuerung & XSS-sichere Chip-DOM-Erzeugung in [popup.js](../../extension/popup.js):**
   * `resolveStudioState(captureSnap, analysisSnap)` führt `captureState` (Hardware-/Stream-Sicht) und `analysisState` (DSP-/Netzwerk-Sicht) deterministisch auf die sieben UI-Zustände (`idle`, `starting`, `buffering`, `capturing`, `silent`, `reconnecting`, `error`) zusammen.
   * `drawerUserPinned` speichert manuelle Klicks auf die Status-Pill; wechselt `resolvedState !== lastHealthState` (z. B. Erholung von `OFFLINE`/`ERROR` auf `ONLINE`), wird der Pin automatisch zurückgesetzt, damit der Diagnose-Drawer wieder zuklappt.
   * `#confidence-tooltip` nutzt einen reinen CSS-Hover/Focus-Tooltip (`role="tooltip"` statt nativem HTML-`title`), weil Chromium native `title`-Tooltips während offener Hover-Anzeige nicht dynamisch aktualisiert.

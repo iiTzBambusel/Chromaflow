@@ -83,7 +83,7 @@ Die Manifest-V3-Erweiterung liegt ohne Build-Schritt unter [`extension/`](extens
 
 1. Öffne in Brave `brave://extensions` (bzw. `chrome://extensions` in Chrome/Edge).
 2. Aktiviere oben rechts den **Entwicklermodus**.
-3. Klicke auf **Entpackte Erweiterung laden** und wähle den WSL2-Ordner aus:
+3. Klicke auf **Entpackte Erweiterung laden** und wähle den WSL2-Ordner aus *(ersetze `Ubuntu`, `<user>` und `<pfad-zu>` entsprechend deiner lokalen WSL2-Umgebung)*:
    ```text
    \\wsl.localhost\Ubuntu\home\<user>\<pfad-zu>\Chromaflow\extension
    ```

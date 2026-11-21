@@ -46,45 +46,45 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
 - [x] **Etappe 1.1: Projektstruktur, FastAPI-Skelett & Healthcheck** *(ca. 30 Min.)*
   - FastAPI mit ASGI/Uvicorn, CORS-Middleware für Browser-Extensions.
   - Endpunkt `GET /health`.
-  - Automatisierte Pytest-Suite ([test_api.py](tests/backend/test_api.py)).
-  - Konzept-Dokument: [01_networking_asgi_cors.md](docs/concepts/01_networking_asgi_cors.md).
+  - Automatisierte Pytest-Suite ([test_api.py](../tests/backend/test_api.py)).
+  - Konzept-Dokument: [01_networking_asgi_cors.md](concepts/01_networking_asgi_cors.md).
 
 - [x] **Tooling: Arbeitsplatz- & Multi-Device Bereitschaft ("Doctor")**
-  - Diagnose-Skript [scripts/doctor.py](scripts/doctor.py) zur Prüfung von WSL2, Python, Dependencies, Port 8000, Git-Sync und Tests.
+  - Diagnose-Skript [scripts/doctor.py](../scripts/doctor.py) zur Prüfung von WSL2, Python, Dependencies, Port 8000, Git-Sync und Tests.
   - Antigravity Workspace-Skill `.agents/skills/doctor/` für automatische Bereitstellung auf jedem Rechner.
 
 - [x] **Etappe 1.2: Audio-Ingestion & Synthetische Audio-Testsuite** *(ca. 40 Min.)*
   - Didaktik: PCM-Grundlagen, Sampleraten (44.1 kHz, 22.05 kHz), Bittiefe (Float32 vs Int16), Sinus-Synthese.
-  - Hilfsmodul zur mathematischen Tongenerierung für reproduzierbare Tests ([synth.py](backend/synth.py)).
-  - Endpunkt `POST /api/analyze` für Audio-Payloads (WAV/Bytes) mit Validierung von Audio-Metadaten ([audio.py](backend/audio.py)).
-  - Konzept-Dokument: [02_digital_audio_pcm_basics.md](docs/concepts/02_digital_audio_pcm_basics.md).
+  - Hilfsmodul zur mathematischen Tongenerierung für reproduzierbare Tests ([synth.py](../backend/synth.py)).
+  - Endpunkt `POST /api/analyze` für Audio-Payloads (WAV/Bytes) mit Validierung von Audio-Metadaten ([audio.py](../backend/audio.py)).
+  - Konzept-Dokument: [02_digital_audio_pcm_basics.md](concepts/02_digital_audio_pcm_basics.md).
 
 - [x] **Etappe 1.3: DSP Key Detection (Tonarterkennung)** *(ca. 45 Min.)*
   - Didaktik: Short-Time Fourier Transform (STFT), Chromagramme (12 Tonklassen), Krumhansl-Schmuckler / Temperley Key-Profile, Kosinus-Ähnlichkeit.
-  - Modul [key_detector.py](backend/dsp/key_detector.py).
+  - Modul [key_detector.py](../backend/dsp/key_detector.py).
   - Erkennung von Grundton (Tonic) und Tongeschlecht (Major/Minor) mit Konfidenzwert.
-  - Tests mit synthetischen Akkorden ([test_key_detector.py](tests/backend/test_key_detector.py)).
-  - Konzept-Dokument: [03_dsp_fourier_chroma_key.md](docs/concepts/03_dsp_fourier_chroma_key.md).
+  - Tests mit synthetischen Akkorden ([test_key_detector.py](../tests/backend/test_key_detector.py)).
+  - Konzept-Dokument: [03_dsp_fourier_chroma_key.md](concepts/03_dsp_fourier_chroma_key.md).
 
 - [x] **Etappe 1.4: DSP Tempo & BPM Detection** *(ca. 45 Min.)*
   - Didaktik: Onset-Strength-Envelope (SuperFlux), Transienten-Erkennung, zentrierte Autokorrelation, Log-Normal-Tempo-Prior & parabolische Interpolation.
-  - Modul [tempo_detector.py](backend/dsp/tempo_detector.py).
+  - Modul [tempo_detector.py](../backend/dsp/tempo_detector.py).
   - BPM-Erkennung für Audioschnitte (5–10s Fenster, mind. 2s).
-  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM u. a.) ([test_tempo_detector.py](tests/backend/test_tempo_detector.py)).
-  - Konzept-Dokument: [04_dsp_tempo_onset_autocorrelation.md](docs/concepts/04_dsp_tempo_onset_autocorrelation.md).
+  - Tests mit synthetischen Click-Tracks (120 BPM, 140 BPM u. a.) ([test_tempo_detector.py](../tests/backend/test_tempo_detector.py)).
+  - Konzept-Dokument: [04_dsp_tempo_onset_autocorrelation.md](concepts/04_dsp_tempo_onset_autocorrelation.md).
 
 - [x] **Etappe 1.5: Vereinheitlichter Analyse-Endpunkt & Pufferlogik** *(ca. 35 Min.)*
-  - Vereinheitlichte DSP-Fassade ([analyzer.py](backend/dsp/analyzer.py)), Sliding-Window-Ringpuffer & Session-Manager ([buffer.py](backend/buffer.py)) sowie Pydantic-Verträge ([schemas.py](backend/schemas.py)).
+  - Vereinheitlichte DSP-Fassade ([analyzer.py](../backend/dsp/analyzer.py)), Sliding-Window-Ringpuffer & Session-Manager ([buffer.py](../backend/buffer.py)) sowie Pydantic-Verträge ([schemas.py](../backend/schemas.py)).
   - Vollständige Verknüpfung von Key & BPM in `POST /api/analyze` (inkl. `session_id`, `reset`, `DELETE /api/sessions/{session_id}` und `asyncio.to_thread`).
   - JSON-Schnittstellenvertrag: `status` (`"ok"`, `"buffering"`, `"silent"`), `bpm`, `key`, `confidence`, `duration` sowie `key_confidence`, `bpm_confidence`, `sample_rate`, `session_id`.
-  - Ringpuffer-Unit-Tests ([test_buffer.py](tests/backend/test_buffer.py)) & Backend-Integrationstests ([test_analyze_integration.py](tests/backend/test_analyze_integration.py)).
-  - Konzept-Dokument: [05_unified_pipeline_and_ring_buffer.md](docs/concepts/05_unified_pipeline_and_ring_buffer.md).
+  - Ringpuffer-Unit-Tests ([test_buffer.py](../tests/backend/test_buffer.py)) & Backend-Integrationstests ([test_analyze_integration.py](../tests/backend/test_analyze_integration.py)).
+  - Konzept-Dokument: [05_unified_pipeline_and_ring_buffer.md](concepts/05_unified_pipeline_and_ring_buffer.md).
 
 - [x] **Etappe 1.6: Backend-Basishärtung & Security-Checkliste** *(ca. 25 Min.)*
-  - CORS-Restriktion (nur `localhost:8000` & gültige `chrome-extension://`-IDs, `allow_credentials=False`) sowie aktiver Cross-Origin-Guard (`403`) in [main.py](backend/main.py).
+  - CORS-Restriktion (nur `localhost:8000` & gültige `chrome-extension://`-IDs, `allow_credentials=False`) sowie aktiver Cross-Origin-Guard (`403`) in [main.py](../backend/main.py).
   - Gestreamtes `10 MiB`-Upload-Limit (`HTTP 413`), Concurrency-Limit (`asyncio.Semaphore(4)`), Security-Header (`nosniff`, `no-store`) und `CHROMAFLOW_RELOAD`-Flag.
-  - Gehärteter WAV-Parser in [audio.py](backend/audio.py) (Header-Prüfung vor `readframes`, Frame-Alignment-Checks, `MAX_DURATION_SEC = 30.0`).
-  - Security-Regressionstests ([test_security.py](tests/backend/test_security.py)) & 3-Stufen-Sicherheitsplan ([SECURITY.md](docs/SECURITY.md)).
+  - Gehärteter WAV-Parser in [audio.py](../backend/audio.py) (Header-Prüfung vor `readframes`, Frame-Alignment-Checks, `MAX_DURATION_SEC = 30.0`).
+  - Security-Regressionstests ([test_security.py](../tests/backend/test_security.py)) & 3-Stufen-Sicherheitsplan ([SECURITY.md](SECURITY.md)).
 
 ---
 
@@ -92,32 +92,32 @@ Das Backend läuft nativ in WSL2, bindet an `0.0.0.0:8000` und analysiert Audio 
 Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an das lokale WSL2-Backend.
 
 - [x] **Etappe 2.1: Extension Skeleton & Manifest V3** *(ca. 30 Min.)*
-  - Manifest V3 Architektur ([manifest.json](extension/manifest.json); Permissions `tabCapture`, `offscreen`, `storage`; minimale `host_permissions` nur für `http://localhost:8000/*`).
-  - Ephemerer ES-Module Service Worker ([background.js](extension/background.js)), geteilte Konstanten ([config.js](extension/shared/config.js)) und XSS-/CSP-konformes Popup ([popup.html](extension/popup.html), [popup.js](extension/popup.js), [popup.css](extension/popup.css)).
+  - Manifest V3 Architektur ([manifest.json](../extension/manifest.json); Permissions `tabCapture`, `offscreen`, `storage`; minimale `host_permissions` nur für `http://localhost:8000/*`).
+  - Ephemerer ES-Module Service Worker ([background.js](../extension/background.js)), geteilte Konstanten ([config.js](../extension/shared/config.js)) und XSS-/CSP-konformes Popup ([popup.html](../extension/popup.html), [popup.js](../extension/popup.js), [popup.css](../extension/popup.css)).
   - Statusanzeige inkl. Latenz, Badge (`OK`/`OFF`/`ERR`) und Storage-Caching für `GET http://localhost:8000/health`.
-  - Statische/Vertrags-Tests ([test_manifest.py](tests/extension/test_manifest.py)) & echte Chromium-Playwright-E2E-Tests ([test_e2e.py](tests/extension/test_e2e.py)).
-  - Konzept-Dokument: [06_manifest_v3_architecture.md](docs/concepts/06_manifest_v3_architecture.md).
+  - Statische/Vertrags-Tests ([test_manifest.py](../tests/extension/test_manifest.py)) & echte Chromium-Playwright-E2E-Tests ([test_e2e.py](../tests/extension/test_e2e.py)).
+  - Konzept-Dokument: [06_manifest_v3_architecture.md](concepts/06_manifest_v3_architecture.md).
 
 - [x] **Etappe 2.2: Audio-Capture & Offscreen Document Setup** *(ca. 45 Min.)*
-  - Offscreen Document (`Reason.USER_MEDIA`) mit Concurrency-Lock & Lifecycle-Cleanup ([offscreen.html](extension/offscreen.html), [offscreen.js](extension/offscreen.js), [background.js](extension/background.js)).
-  - Synchroner `chrome.tabCapture.getMediaStreamId()`-Aufruf im Popup-Click-Handler ([popup.js](extension/popup.js)) samt `LIVE`-Badge und State-Reconciliation bei Tab-Schließung.
-  - Web-Audio-Passthrough via `AudioDestinationNode` und vorbereitender `AnalyserNode`-Abgriff ([audio_graph.js](extension/offscreen/audio_graph.js)), damit Tab-Audio hörbar bleibt.
-  - Erweiterte CSP-/Vertrags-Checks ([test_manifest.py](tests/extension/test_manifest.py)) & Chromium-E2E-Tests für Offscreen-Lifecycle und echten Web-Audio-Signalfluss ([test_e2e.py](tests/extension/test_e2e.py)).
-  - Konzept-Dokument: [07_offscreen_tab_capture_passthrough.md](docs/concepts/07_offscreen_tab_capture_passthrough.md).
+  - Offscreen Document (`Reason.USER_MEDIA`) mit Concurrency-Lock & Lifecycle-Cleanup ([offscreen.html](../extension/offscreen.html), [offscreen.js](../extension/offscreen.js), [background.js](../extension/background.js)).
+  - Synchroner `chrome.tabCapture.getMediaStreamId()`-Aufruf im Popup-Click-Handler ([popup.js](../extension/popup.js)) samt `LIVE`-Badge und State-Reconciliation bei Tab-Schließung.
+  - Web-Audio-Passthrough via `AudioDestinationNode` und vorbereitender `AnalyserNode`-Abgriff ([audio_graph.js](../extension/offscreen/audio_graph.js)), damit Tab-Audio hörbar bleibt.
+  - Erweiterte CSP-/Vertrags-Checks ([test_manifest.py](../tests/extension/test_manifest.py)) & Chromium-E2E-Tests für Offscreen-Lifecycle und echten Web-Audio-Signalfluss ([test_e2e.py](../tests/extension/test_e2e.py)).
+  - Konzept-Dokument: [07_offscreen_tab_capture_passthrough.md](concepts/07_offscreen_tab_capture_passthrough.md).
 
 - [x] **Etappe 2.3: Audio-Sampling, Pufferung & Dispatcher** *(ca. 45 Min.)*
-  - `AudioWorkletProcessor` ([pcm_worklet.js](extension/offscreen/pcm_worklet.js)) für Mono-Downmix & Transferable-4096-Batches parallel zum hörbaren Passthrough ([audio_graph.js](extension/offscreen/audio_graph.js)).
-  - Dynamischer 5s-Sliding-Window-Ringpuffer, Anti-Aliasing-Resampling auf `22.05 kHz` (`OfflineAudioContext`) & 16-Bit-RIFF/WAVE-Encoder ([pcm_buffer.js](extension/offscreen/pcm_buffer.js)).
-  - Single-Flight-Dispatcher zu `POST /api/analyze` & `DELETE /api/sessions/{id}` mit `crypto.randomUUID()`, HTTP-`400`/`403`/`413`/`503`-Klassifizierung, lokalem `10 MiB`-Guard & Exponential-Backoff-Reconnect ([analysis_dispatcher.js](extension/offscreen/analysis_dispatcher.js)).
-  - MV3-State-Synchronisation (`offscreen.js` -> `background.js` mit Stale-Guard -> `chrome.storage.local`) & XSS-sichere Live-Analyse-Anzeige im Popup ([popup.html](extension/popup.html), [popup.js](extension/popup.js), [popup.css](extension/popup.css)).
-  - Statische/Vertrags-Checks ([test_manifest.py](tests/extension/test_manifest.py)) & Chromium-E2E-Tests ([test_e2e.py](tests/extension/test_e2e.py)).
-  - Konzept-Dokument: [08_audio_worklet_ring_buffer_dispatcher.md](docs/concepts/08_audio_worklet_ring_buffer_dispatcher.md).
+  - `AudioWorkletProcessor` ([pcm_worklet.js](../extension/offscreen/pcm_worklet.js)) für Mono-Downmix & Transferable-4096-Batches parallel zum hörbaren Passthrough ([audio_graph.js](../extension/offscreen/audio_graph.js)).
+  - Dynamischer 5s-Sliding-Window-Ringpuffer, Anti-Aliasing-Resampling auf `22.05 kHz` (`OfflineAudioContext`) & 16-Bit-RIFF/WAVE-Encoder ([pcm_buffer.js](../extension/offscreen/pcm_buffer.js)).
+  - Single-Flight-Dispatcher zu `POST /api/analyze` & `DELETE /api/sessions/{id}` mit `crypto.randomUUID()`, HTTP-`400`/`403`/`413`/`503`-Klassifizierung, lokalem `10 MiB`-Guard & Exponential-Backoff-Reconnect ([analysis_dispatcher.js](../extension/offscreen/analysis_dispatcher.js)).
+  - MV3-State-Synchronisation (`offscreen.js` -> `background.js` mit Stale-Guard -> `chrome.storage.local`) & XSS-sichere Live-Analyse-Anzeige im Popup ([popup.html](../extension/popup.html), [popup.js](../extension/popup.js), [popup.css](../extension/popup.css)).
+  - Statische/Vertrags-Checks ([test_manifest.py](../tests/extension/test_manifest.py)) & Chromium-E2E-Tests ([test_e2e.py](../tests/extension/test_e2e.py)).
+  - Konzept-Dokument: [08_audio_worklet_ring_buffer_dispatcher.md](concepts/08_audio_worklet_ring_buffer_dispatcher.md).
 
 - [x] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 45 Min.)*
-  - Umsetzung des **Cyberpunk / Dark Studio Telemetry**-Layouts gemäß [STYLEGUIDE.md](docs/STYLEGUIDE.md) (`380 × max 580 px`, lokal gebündelte OFL-WOFF2-Fonts `Space Grotesk` + `JetBrains Mono` in `extension/fonts/` samt `tabular-nums`).
-  - Kompakter Header mit klickbarer Backend-Status-Pill (`● ONLINE · 4ms`) & automatisch/manuell schaltbarem Diagnose-Drawer; Track-Hero-Karte mit BPM + `--beat-duration`-Puls (`prefers-reduced-motion`-konform), Key inkl. Camelot-Code ([camelot.js](extension/shared/camelot.js)) & Konfidenz-Balken samt Tooltip ([popup.html](extension/popup.html), [popup.css](extension/popup.css), [popup.js](extension/popup.js)).
-  - Capture-Karte mit 24-Segment-LED-Studio-VU-Meter ([vu_meter.js](extension/shared/vu_meter.js)) über `chrome.runtime.connect`-Port (`chromaflow:vu-meter` in [offscreen.js](extension/offscreen.js), 0 % Extra-CPU im Hintergrund), `[ REC TAB AUDIO ]` / `[ STOP CAPTURE ]` sowie Harmonic-Match-Vorschau (Camelot-Nachbarn & `±3 %` BPM) als Brücke zu Phase 4.
-  - Persistenter Status via `chrome.storage.local`, XSS-freie DOM-Tests & Playwright-E2E-Verifikation ([test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)) sowie Konzept-Dokument [09_popup_ui_state_and_vu_telemetry.md](docs/concepts/09_popup_ui_state_and_vu_telemetry.md).
+  - Umsetzung des **Cyberpunk / Dark Studio Telemetry**-Layouts gemäß [STYLEGUIDE.md](STYLEGUIDE.md) (`380 × max 580 px`, lokal gebündelte OFL-WOFF2-Fonts `Space Grotesk` + `JetBrains Mono` in `extension/fonts/` samt `tabular-nums`).
+  - Kompakter Header mit klickbarer Backend-Status-Pill (`● ONLINE · 4ms`) & automatisch/manuell schaltbarem Diagnose-Drawer; Track-Hero-Karte mit BPM + `--beat-duration`-Puls (`prefers-reduced-motion`-konform), Key inkl. Camelot-Code ([camelot.js](../extension/shared/camelot.js)) & Konfidenz-Balken samt Tooltip ([popup.html](../extension/popup.html), [popup.css](../extension/popup.css), [popup.js](../extension/popup.js)).
+  - Capture-Karte mit 24-Segment-LED-Studio-VU-Meter ([vu_meter.js](../extension/shared/vu_meter.js)) über `chrome.runtime.connect`-Port (`chromaflow:vu-meter` in [offscreen.js](../extension/offscreen.js), 0 % Extra-CPU im Hintergrund), `[ REC TAB AUDIO ]` / `[ STOP CAPTURE ]` sowie Harmonic-Match-Vorschau (Camelot-Nachbarn & `±3 %` BPM) als Brücke zu Phase 4.
+  - Persistenter Status via `chrome.storage.local`, XSS-freie DOM-Tests & Playwright-E2E-Verifikation ([test_manifest.py](../tests/extension/test_manifest.py), [test_e2e.py](../tests/extension/test_e2e.py)) sowie Konzept-Dokument [09_popup_ui_state_and_vu_telemetry.md](concepts/09_popup_ui_state_and_vu_telemetry.md).
 
 ---
 
@@ -146,11 +146,11 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 - [ ] **Etappe 5.1: Finale Dokumentation, Security-Hardening & Release-Check** *(ca. 35 Min.)*
   - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
-  - Finales Security-Hardening & Audit-Gate ([SECURITY.md](docs/SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
+  - Finales Security-Hardening & Audit-Gate ([SECURITY.md](SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
   - Finaler Testlauf aller Testsuiten.
 
 ---
 
 ## Ideen-Backlog & Someday / Maybe
 
-Ausgearbeitete Feature- und UX-Ideen außerhalb der verbindlichen Phasen-Checkliste werden strukturiert in [BACKLOG.md](docs/BACKLOG.md) gepflegt und interaktiv über den Skill [backlog/SKILL.md](.agents/skills/backlog/SKILL.md) erarbeitet.
+Ausgearbeitete Feature- und UX-Ideen außerhalb der verbindlichen Phasen-Checkliste werden strukturiert in [BACKLOG.md](BACKLOG.md) gepflegt und interaktiv über den Skill [backlog/SKILL.md](../.agents/skills/backlog/SKILL.md) erarbeitet.

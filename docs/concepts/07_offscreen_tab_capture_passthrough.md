@@ -90,7 +90,7 @@ sequenceDiagram
 
 ## 2. Programmtechnische Code-Analyse (Code Deep Dive)
 
-### A. Concurrency-Lock für das einzelne Offscreen-Dokument ([background.js](extension/background.js))
+### A. Concurrency-Lock für das einzelne Offscreen-Dokument ([background.js](../../extension/background.js))
 ```javascript
 let creatingOffscreenPromise = null;
 
@@ -122,7 +122,7 @@ async function ensureOffscreenDocument() {
 * **Einzel-Dokument-Garantie:** Chromium erlaubt maximal ein Offscreen-Dokument pro Profil und wirft bei parallelem `createDocument()` einen Fehler. Indem `creatingOffscreenPromise` synchron vor dem `await` gesetzt und erst im `finally`-Block auf `null` zurückgesetzt wird, warten konkurrierende Aufrufe einfach auf dieselbe Initialisierung.
 * **`chrome.runtime.getContexts(...)`:** Prüft direkt gegen die Extension-URL des Offscreen-Dokuments (`chrome.runtime.getURL(OFFSCREEN_DOCUMENT_PATH)`), statt auf eine flüchtige globale Boolean-Variable zu vertrauen, die beim Schlafen des Service Workers verloren ginge.
 
-### B. Web-Audio-Passthrough, `AnalyserNode` und idempotentes `dispose()` ([audio_graph.js](extension/offscreen/audio_graph.js))
+### B. Web-Audio-Passthrough, `AnalyserNode` und idempotentes `dispose()` ([audio_graph.js](../../extension/offscreen/audio_graph.js))
 ```javascript
 if (audioContext.state === "suspended") {
   await audioContext.resume();
@@ -139,7 +139,7 @@ sourceNode.connect(analyserNode);
 * **Vorbelegter `Float32Array`-Puffer in `measureRms()`:** Statt bei jedem Messzyklus ein neues Typ-Array zu allozieren, nutzt `measureRms()` einen einmalig erzeugten `Float32Array(analyserNode.fftSize)`-Puffer und berechnet den Effektivwert $\text{RMS} = \sqrt{\frac{1}{N}\sum x_i^2}$ direkt über `analyserNode.getFloatTimeDomainData(...)`.
 * **Idempotentes `dispose()` ohne Falsch-Alarme:** Beim regulären Beenden setzt `dispose()` zuerst `disposed = true`, entfernt die `"ended"`-Event-Listener von allen Tracks, stoppt alle `MediaStreamTrack`s, trennt die Audio-Knoten (`disconnect()`) und schließt den `AudioContext` (`audioContext.close()`). Dadurch löst ein gewolltes Stoppen niemals versehentlich den `onTrackEnded`-Callback für unerwartete Abbrüche aus.
 
-### C. Zielgerichtetes Messaging & Promise-Queue im Offscreen-Worker ([offscreen.js](extension/offscreen.js))
+### C. Zielgerichtetes Messaging & Promise-Queue im Offscreen-Worker ([offscreen.js](../../extension/offscreen.js))
 ```javascript
 let operationQueue = Promise.resolve();
 
@@ -152,7 +152,7 @@ function enqueue(task) {
 * **Serialisierung ohne Queue-Blockade:** Schnelle Doppelklicks auf Start/Stop werden über `operationQueue` strikt nacheinander abgearbeitet. Der Trick `operationQueue = nextOperation.catch(() => {})` verhindert, dass eine fehlgeschlagene Operation die gesamte nachfolgende Kette in den `rejected`-Zustand reißt.
 * **Target-Routing (`message?.target !== MSG_TARGETS.OFFSCREEN`):** Da `chrome.runtime.sendMessage` in einer Extension sowohl vom Service Worker als auch vom Offscreen-Dokument empfangen werden kann, ignoriert jeder Listener fremde Ziele sofort synchron mit `return false`. Erst bei passendem Ziel und asynchroner Antwort liefert der (bewusst **nicht** `async` deklarierte) Listener exakt `return true`.
 
-### D. Synchroner User-Gesture-Start & reaktives UI ([popup.js](extension/popup.js))
+### D. Synchroner User-Gesture-Start & reaktives UI ([popup.js](../../extension/popup.js))
 ```javascript
 function handleCaptureToggleClick() {
   if (currentCaptureState === CAPTURE_STATES.CAPTURING) {

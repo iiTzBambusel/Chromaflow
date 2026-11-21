@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 ### Zentrierte und normierte Autokorrelation
-Die **Autokorrelation** vergleicht die Hüllkurve $O[n]$ mit einer um $k$ Frames (*Lag*) zeitverschobenen Kopie ihrer selbst. Genau wie bei der Tonarterkennung in [Konzept 03](docs/concepts/03_dsp_fourier_chroma_key.md) ziehen wir vorab den Mittelwert ab ($\tilde{O}[n] = O[n] - \bar{O}$), damit ein konstanter Grundpegel die Korrelation nicht künstlich aufbläht:
+Die **Autokorrelation** vergleicht die Hüllkurve $O[n]$ mit einer um $k$ Frames (*Lag*) zeitverschobenen Kopie ihrer selbst. Genau wie bei der Tonarterkennung in [Konzept 03](03_dsp_fourier_chroma_key.md) ziehen wir vorab den Mittelwert ab ($\tilde{O}[n] = O[n] - \bar{O}$), damit ein konstanter Grundpegel die Korrelation nicht künstlich aufbläht:
 
 $$R[k] = \sum_{n} \tilde{O}[n] \cdot \tilde{O}[n + k], \qquad \hat{R}[k] = \frac{R[k]}{R[0]} \in [-1.0, +1.0]$$
 
@@ -100,7 +100,7 @@ $$\text{confidence} = \hat{R}[k^*] \cdot \frac{\sigma_{\text{onset}}^2}{\sigma_{
 
 ## 6. Programmtechnische Code-Analyse (Code Deep Dive)
 
-Die Implementierung verteilt sich auf die Testsignal-Erzeugung in [`backend/synth.py`](backend/synth.py) und die DSP-Pipeline in [`backend/dsp/tempo_detector.py`](backend/dsp/tempo_detector.py).
+Die Implementierung verteilt sich auf die Testsignal-Erzeugung in [`backend/synth.py`](../../backend/synth.py) und die DSP-Pipeline in [`backend/dsp/tempo_detector.py`](../../backend/dsp/tempo_detector.py).
 
 ### A. Driftfreie Beat-Platzierung in `generate_click_track`
 ```python

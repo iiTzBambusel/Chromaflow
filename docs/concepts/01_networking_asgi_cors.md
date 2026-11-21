@@ -154,7 +154,7 @@ Wenn ein Python-Skript direkt mit `python3 backend/main.py` ausgeführt wird, se
 
 ### B. Diagnose & Umgebungsprüfung in `scripts/doctor.py`
 
-Das Skript [`scripts/doctor.py`](scripts/doctor.py) prüft vor Arbeitsbeginn die gesamte Umgebung ohne externe Drittanbieter-Bibliotheken:
+Das Skript [`scripts/doctor.py`](../../scripts/doctor.py) prüft vor Arbeitsbeginn die gesamte Umgebung ohne externe Drittanbieter-Bibliotheken:
 
 #### 1. Low-Level Socket Binding (Port-Prüfung)
 ```python

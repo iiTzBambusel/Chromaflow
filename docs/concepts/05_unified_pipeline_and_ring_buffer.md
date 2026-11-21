@@ -106,7 +106,7 @@ Durch **`await asyncio.to_thread(...)`** übergibt FastAPI die synchrone Analyse
 
 ## 5. Programmtechnische Code-Analyse (Code Deep Dive)
 
-Die Umsetzung verteilt sich auf vier fokussierte Module: [`backend/buffer.py`](backend/buffer.py), [`backend/dsp/analyzer.py`](backend/dsp/analyzer.py), [`backend/schemas.py`](backend/schemas.py) und [`backend/main.py`](backend/main.py).
+Die Umsetzung verteilt sich auf vier fokussierte Module: [`backend/buffer.py`](../../backend/buffer.py), [`backend/dsp/analyzer.py`](../../backend/dsp/analyzer.py), [`backend/schemas.py`](../../backend/schemas.py) und [`backend/main.py`](../../backend/main.py).
 
 ### A. Zweigeteiltes NumPy-Slicing & Wrap-Around in `AudioRingBuffer`
 ```python
@@ -139,7 +139,7 @@ def __init__(
     clock: Callable[[], float] = time.monotonic,
 ) -> None:
 ```
-* **Dependency Injection der Uhr (`clock=time.monotonic`):** Im Produktivbetrieb misst `time.monotonic` die Zeit unabhängig von Systemuhr-Sprüngen (z. B. NTP/Zeitumstellung). In [`tests/backend/test_buffer.py`](tests/backend/test_buffer.py) injizieren wir stattdessen eine `_FakeClock`, sodass TTL-Abläufe (300 s) und LRU-Verdrängungen deterministisch in Millisekunden ohne `time.sleep()` getestet werden.
+* **Dependency Injection der Uhr (`clock=time.monotonic`):** Im Produktivbetrieb misst `time.monotonic` die Zeit unabhängig von Systemuhr-Sprüngen (z. B. NTP/Zeitumstellung). In [`tests/backend/test_buffer.py`](../../tests/backend/test_buffer.py) injizieren wir stattdessen eine `_FakeClock`, sodass TTL-Abläufe (300 s) und LRU-Verdrängungen deterministisch in Millisekunden ohne `time.sleep()` getestet werden.
 * **`min(self._sessions, key=lambda sid: self._sessions[sid].last_accessed)`:** Findet bei Erreichen von `max_sessions` in einem Ausdruck genau die Session mit dem ältesten `last_accessed`-Zeitstempel.
 
 ### C. Fehlertolerante Orchestrierung in `analyze_audio_samples`

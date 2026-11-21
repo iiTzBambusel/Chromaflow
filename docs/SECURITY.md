@@ -17,29 +17,29 @@ Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Back
 
 ## Stufe 1: Backend-Basishärtung (Etappe 1.6 – abgeschlossen)
 
-- [x] **Strikte CORS-Allowlist & `allow_credentials=False`** ([main.py](backend/main.py))
+- [x] **Strikte CORS-Allowlist & `allow_credentials=False`** ([main.py](../backend/main.py))
   - Nur `http://localhost:8000`, `http://127.0.0.1:8000` sowie gültige 32-Zeichen-Chromium-Extensions (`^chrome-extension://[a-p]{32}$`) sind zugelassen.
-- [x] **Aktiver Cross-Origin-Guard für schreibende Methoden (`POST`, `PUT`, `PATCH`, `DELETE`)** ([main.py](backend/main.py))
+- [x] **Aktiver Cross-Origin-Guard für schreibende Methoden (`POST`, `PUT`, `PATCH`, `DELETE`)** ([main.py](../backend/main.py))
   - Requests mit nicht erlaubtem `Origin`-Header (z. B. `https://evil.example` oder `null`) werden direkt mit **HTTP 403** blockiert – auch bei sogenannten *Simple Requests* ohne Browser-Preflight.
-- [x] **Gestreamtes Upload-Limit (`10 MiB` → HTTP 413)** ([main.py](backend/main.py))
+- [x] **Gestreamtes Upload-Limit (`10 MiB` → HTTP 413)** ([main.py](../backend/main.py))
   - Prüft sowohl `Content-Length` vorab (inkl. `64 KiB` Multipart-Overhead; ungültige Header → **HTTP 400**) als auch das blockweise Lesen von Multipart- und Raw-Bodies.
-- [x] **Gehärteter WAV-Parser** ([audio.py](backend/audio.py))
+- [x] **Gehärteter WAV-Parser** ([audio.py](../backend/audio.py))
   - Validiert `channels`, `sample_width`, `sample_rate` und `MAX_DURATION_SEC = 30.0` **vor** `wf.readframes(...)`.
   - Fängt `(wave.Error, EOFError)` sauber ab und prüft Frame-Byte-Alignment sowie Übereinstimmung von `actual_frames == declared_frames` → kein HTTP-500-Absturz mehr bei abgeschnittenen Dateien.
-- [x] **Concurrency-Begrenzung (`asyncio.Semaphore(4)`)** ([main.py](backend/main.py))
+- [x] **Concurrency-Begrenzung (`asyncio.Semaphore(4)`)** ([main.py](../backend/main.py))
   - Deckelt parallele CPU-intensive Librosa-Analysen pro Event-Loop.
-- [x] **HTTP-Security-Header & konfigurierbarer Reloader** ([main.py](backend/main.py))
+- [x] **HTTP-Security-Header & konfigurierbarer Reloader** ([main.py](../backend/main.py))
   - Setzt `X-Content-Type-Options: nosniff` und `Cache-Control: no-store` auf alle API-Antworten.
   - `CHROMAFLOW_RELOAD=false` deaktiviert den Entwicklungs-Reloader beim direkten Start via `python3 backend/main.py`.
-- [x] **Automatisierte Security-Regressionstests & Live-Prüfung** ([test_security.py](tests/backend/test_security.py), [smoke_test_server.py](scripts/smoke_test_server.py))
+- [x] **Automatisierte Security-Regressionstests & Live-Prüfung** ([test_security.py](../tests/backend/test_security.py), [smoke_test_server.py](../scripts/smoke_test_server.py))
 
 ---
 
 ## Stufe 2: Extension-Sicherheit in Phase 2 (*Security by Design*)
 
-- [x] **Etappe 2.1 – Minimale Manifest-V3-Berechtigungen:** `host_permissions` strikt auf `http://localhost:8000/*` beschränken (kein `<all_urls>`), nur benötigte Permissions (`tabCapture`, `offscreen`, `storage`) ([manifest.json](extension/manifest.json), [test_manifest.py](tests/extension/test_manifest.py)).
-- [x] **Etappe 2.3 – Sichere Session-IDs & Fehlerbehandlung:** Kryptografisch zufällige `session_id` via `crypto.randomUUID()` im Arbeitsspeicher des Offscreen Documents (keine Persistenz in `chrome.storage.local`); sauberes Handling von HTTP `400`, `403`, `413`, `503` und lokalem Upload-Limit-Guard im Dispatcher ([analysis_dispatcher.js](extension/offscreen/analysis_dispatcher.js), [test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)).
-- [x] **Etappe 2.4 – XSS-sicheres Popup UI & Port-Guard:** Ausschließlich `textContent`, `dataset.*`, `setAttribute(...)` und `document.createElement(...)` statt `innerHTML`; lokale OFL-WOFF2-Fonts unter `extension/fonts/` ohne externe URLs (strikte MV3-CSP) sowie `port.sender?.id === chrome.runtime.id`-Prüfung am VU-Meter-Connect-Port ([popup.html](extension/popup.html), [popup.css](extension/popup.css), [popup.js](extension/popup.js), [offscreen.js](extension/offscreen.js), [test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)).
+- [x] **Etappe 2.1 – Minimale Manifest-V3-Berechtigungen:** `host_permissions` strikt auf `http://localhost:8000/*` beschränken (kein `<all_urls>`), nur benötigte Permissions (`tabCapture`, `offscreen`, `storage`) ([manifest.json](../extension/manifest.json), [test_manifest.py](../tests/extension/test_manifest.py)).
+- [x] **Etappe 2.3 – Sichere Session-IDs & Fehlerbehandlung:** Kryptografisch zufällige `session_id` via `crypto.randomUUID()` im Arbeitsspeicher des Offscreen Documents (keine Persistenz in `chrome.storage.local`); sauberes Handling von HTTP `400`, `403`, `413`, `503` und lokalem Upload-Limit-Guard im Dispatcher ([analysis_dispatcher.js](../extension/offscreen/analysis_dispatcher.js), [test_manifest.py](../tests/extension/test_manifest.py), [test_e2e.py](../tests/extension/test_e2e.py)).
+- [x] **Etappe 2.4 – XSS-sicheres Popup UI & Port-Guard:** Ausschließlich `textContent`, `dataset.*`, `setAttribute(...)` und `document.createElement(...)` statt `innerHTML`; lokale OFL-WOFF2-Fonts unter `extension/fonts/` ohne externe URLs (strikte MV3-CSP) sowie `port.sender?.id === chrome.runtime.id`-Prüfung am VU-Meter-Connect-Port ([popup.html](../extension/popup.html), [popup.css](../extension/popup.css), [popup.js](../extension/popup.js), [offscreen.js](../extension/offscreen.js), [test_manifest.py](../tests/extension/test_manifest.py), [test_e2e.py](../tests/extension/test_e2e.py)).
 
 ---
 

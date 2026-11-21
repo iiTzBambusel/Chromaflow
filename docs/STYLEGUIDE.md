@@ -127,7 +127,7 @@ Manifest V3 verbietet externe CDN-Stylesheets und Remote-Fonts. Alle Webfonts li
   - Genre-Badge bleibt bis Phase 4 dezent gedimmt (`GENRE · PHASE 4`).
 
 ### C. Capture & Live-RMS Studio-VU-Meter
-- **Segmentierter LED-VU-Meter:** 20–24 vertikale Balken-Segmente mit Studio-RMS-Kalibrierung (`-54` bis `-6 dBFS`, `2 dB/Segment`: Basis `--neon-cyan` `-54..-28 dB` → Mid `--neon-magenta` ab `-26 dB` → Peak `--cyber-yellow` ab `-14 dB` Streaming-Loudness), gespeist über einen leichtgewichtigen `chrome.runtime.connect`-Port von `measureRms()` in [audio_graph.js](extension/offscreen/audio_graph.js) — **nur solange das Popup geöffnet ist** (0 % Extra-CPU im Hintergrund).
+- **Segmentierter LED-VU-Meter:** 20–24 vertikale Balken-Segmente mit Studio-RMS-Kalibrierung (`-54` bis `-6 dBFS`, `2 dB/Segment`: Basis `--neon-cyan` `-54..-28 dB` → Mid `--neon-magenta` ab `-26 dB` → Peak `--cyber-yellow` ab `-14 dB` Streaming-Loudness), gespeist über einen leichtgewichtigen `chrome.runtime.connect`-Port von `measureRms()` in [audio_graph.js](../extension/offscreen/audio_graph.js) — **nur solange das Popup geöffnet ist** (0 % Extra-CPU im Hintergrund).
 - **Capture- & Analyse-Zustände:**
 
 | Zustand | Badge & Farbe | VU-Meter & Telemetrie | Button |
@@ -142,7 +142,7 @@ Manifest V3 verbietet externe CDN-Stylesheets und Remote-Fonts. Alle Webfonts li
 - **Zeilen-Anatomie (ab Phase 4):** Links `32×32px` Mini-Cover + Titel/Artist + kompaktes `128 · 8A`-Tag; rechts lokale inline SVG-Icons für **Spotify**, **YouTube** und **SoundCloud** (öffnen den Track sicher in einem neuen Tab).
 - **In Etappe 2.4 (Harmonic-Mixing-Brücke):** Zeigt im Karten-Header und Body live die harmonisch kompatiblen Camelot-Nachbarn (z. B. bei `8A`: **`7A · 8A · 9A · 8B`** — identisch, ±1 Quintenzirkel, Paralleltonart) sowie die kompatible BPM-Spanne (**`±3 %`**), lokal in JS berechnet, samt Hinweis auf die Track-Vorschläge in Phase 4.
 
-| Camelot | Minor (`A` — [key_detector.py](backend/dsp/key_detector.py)) | Major (`B` — [key_detector.py](backend/dsp/key_detector.py)) |
+| Camelot | Minor (`A` — [key_detector.py](../backend/dsp/key_detector.py)) | Major (`B` — [key_detector.py](../backend/dsp/key_detector.py)) |
 | :---: | :--- | :--- |
 | `1` | `G# Minor` *(Abm)* | `B Major` |
 | `2` | `D# Minor` *(Ebm)* | `F# Major` *(Gb)* |

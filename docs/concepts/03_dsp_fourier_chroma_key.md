@@ -77,7 +77,7 @@ Dies entspricht exakt dem **Pearson-Korrelationskoeffizienten**:
 
 ## 5. Programmtechnische Code-Analyse (Code Deep Dive)
 
-In [`backend/dsp/key_detector.py`](backend/dsp/key_detector.py) setzen wir diese Pipeline hochperformant mit NumPy und Librosa um:
+In [`backend/dsp/key_detector.py`](../../backend/dsp/key_detector.py) setzen wir diese Pipeline hochperformant mit NumPy und Librosa um:
 
 ### A. Vorberechnete Profilmatrix statt Laufzeit-Schleifen
 ```python

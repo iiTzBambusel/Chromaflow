@@ -131,7 +131,7 @@ Der Vorfaktor $\frac{1}{3}$ verhindert, dass die Summe $1.0$ übersteigt und Ver
 
 ## 7. Programmtechnische Code-Analyse (Code Deep Dive)
 
-In diesem Abschnitt untersuchen wir die programmtechnische Umsetzung in [`backend/synth.py`](backend/synth.py), [`backend/audio.py`](backend/audio.py) und [`backend/main.py`](backend/main.py).
+In diesem Abschnitt untersuchen wir die programmtechnische Umsetzung in [`backend/synth.py`](../../backend/synth.py), [`backend/audio.py`](../../backend/audio.py) und [`backend/main.py`](../../backend/main.py).
 
 ### A. Vektorisierte Tongenerierung in `backend/synth.py`
 

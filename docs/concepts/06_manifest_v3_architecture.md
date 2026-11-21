@@ -74,23 +74,23 @@ sequenceDiagram
 3. **XSS-Schutz durch strukturiertes DOM-Rendering:**
    - Werte aus Netzwerkantworten oder Storage werden im Popup niemals über `innerHTML` eingefügt, sondern ausschließlich als reiner Text über `element.textContent = ...` sowie CSS-Zustände über `element.dataset.state = ...`.
 4. **WSL2-Netzwerkbrücke & CORS-Vertrag:**
-   - Jeder Chromium-Extension wird ein kryptografisch abgeleiteter Origin `chrome-extension://<32-zeichen-id>` (Buchstaben `a`–`p`) zugewiesen. Das FastAPI-Backend in WSL2 erlaubt exakt dieses Muster in seiner CORS-Allowlist ([main.py](backend/main.py#L33)) und setzt `Cache-Control: no-store` sowie `X-Content-Type-Options: nosniff`.
+   - Jeder Chromium-Extension wird ein kryptografisch abgeleiteter Origin `chrome-extension://<32-zeichen-id>` (Buchstaben `a`–`p`) zugewiesen. Das FastAPI-Backend in WSL2 erlaubt exakt dieses Muster in seiner CORS-Allowlist ([main.py](../../backend/main.py#L33)) und setzt `Cache-Control: no-store` sowie `X-Content-Type-Options: nosniff`.
 
 ---
 
 ## 2. Programmtechnische Code-Analyse (Code Deep Dive)
 
-### A. Zero-Build-ES-Module & `Object.freeze()` ([manifest.json](extension/manifest.json), [config.js](extension/shared/config.js))
+### A. Zero-Build-ES-Module & `Object.freeze()` ([manifest.json](../../extension/manifest.json), [config.js](../../extension/shared/config.js))
 ```json
 "background": {
   "service_worker": "background.js",
   "type": "module"
 }
 ```
-* **`"type": "module"`:** Aktiviert natives `import`/`export` direkt im Service Worker – ohne Webpack, Vite oder Node.js. Sowohl `background.js` als auch `popup.js` teilen sich dieselben Konstanten aus [`extension/shared/config.js`](extension/shared/config.js).
+* **`"type": "module"`:** Aktiviert natives `import`/`export` direkt im Service Worker – ohne Webpack, Vite oder Node.js. Sowohl `background.js` als auch `popup.js` teilen sich dieselben Konstanten aus [`extension/shared/config.js`](../../extension/shared/config.js).
 * **`Object.freeze(...)`:** Friert Lookup-Objekte wie `HEALTH_STATES`, `MSG_TYPES` und `BADGE_STYLE` zur Laufzeit ein, sodass versehentliche Mutationen in anderen Modulen verhindert werden (wichtig: `Object.freeze` wirkt flach, daher werden verschachtelte Objekte in `BADGE_STYLE` explizit einzeln eingefroren).
 
-### B. Der klassische MV3-`onMessage`-Fallstrick ([background.js](extension/background.js))
+### B. Der klassische MV3-`onMessage`-Fallstrick ([background.js](../../extension/background.js))
 ```javascript
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) {
@@ -132,15 +132,15 @@ try {
   - Netzwerkfehler oder Timeout landen im `catch`-Block → Zustand `"offline"` (Badge `OFF`).
   - Antwortet ein fremder Server auf Port 8000 (z. B. HTTP `500`, kein JSON oder `service !== "chromaflow-backend"`), wird das bewusst als Zustand `"error"` (Badge `ERR` / *„Vertragsfehler“*) gemeldet statt stillschweigend `"Verbunden"` anzuzeigen.
 
-### D. Entkoppeltes UI-State-Management im Popup ([popup.js](extension/popup.js))
+### D. Entkoppeltes UI-State-Management im Popup ([popup.js](../../extension/popup.js))
 ```javascript
 statusBadgeEl.dataset.state = resolvedState;
 statusLabelEl.textContent = STATE_LABELS[resolvedState] || "Unbekannt";
 ```
-* Statt CSS-Klassennamen dynamisch zusammenzubauen, steuert `popup.js` den Zustand über das HTML5-`data-state`-Attribut (`[data-state="online"]`, `[data-state="offline"]` in [`popup.css`](extension/popup.css)).
+* Statt CSS-Klassennamen dynamisch zusammenzubauen, steuert `popup.js` den Zustand über das HTML5-`data-state`-Attribut (`[data-state="online"]`, `[data-state="offline"]` in [`popup.css`](../../extension/popup.css)).
 * `Intl.DateTimeFormat("de-DE", ...)` formatiert den ISO-Zeitstempel lokalisiert als `HH:MM:SS`, ohne externe Datumsbibliotheken mitzuführen.
 
-### E. Echte Browser-E2E-Tests mit Playwright & Worker-Thread-Uvicorn ([test_e2e.py](tests/extension/test_e2e.py))
+### E. Echte Browser-E2E-Tests mit Playwright & Worker-Thread-Uvicorn ([test_e2e.py](../../tests/extension/test_e2e.py))
 ```python
 class _ThreadedUvicornServer(uvicorn.Server):
     def install_signal_handlers(self) -> None:
