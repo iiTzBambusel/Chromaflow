@@ -8,6 +8,7 @@ Real-time audio analysis browser extension (BPM, musical key & metadata) powered
 
 Der detaillierte Umsetzungsplan in 30–45-Minuten-Etappen inklusive aktuellem Fortschritt ist hier hinterlegt:
 - [Projekt- und Phasenplan](docs/PROJECT_PLAN.md)
+- [Ideen-Backlog & Someday / Maybe](docs/BACKLOG.md)
 - [Sicherheitskonzept & 3-Stufen-Checkliste](docs/SECURITY.md)
 - [Popup Styleguide & Layout-Spezifikation](docs/STYLEGUIDE.md)
 

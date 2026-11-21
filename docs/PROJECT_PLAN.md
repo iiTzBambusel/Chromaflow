@@ -151,8 +151,6 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 ---
 
-## Someday / Maybe (Ideen-Backlog)
+## Ideen-Backlog & Someday / Maybe
 
-Diese Liste sammelt optionale UX- und Feature-Ideen außerhalb der aktuellen Phasen-Etappen für spätere Ausbaustufen:
-
-- **Lesbarer Tab-Titel statt anonymer `TAB #<id>` (Bezug: Phase 4 / Etappe 4.1):** Aktuell liefert `chrome.tabs.query` aus Least-Privilege-Gründen ohne `"activeTab"`/`"tabs"` nur die interne numerische `tab.id`. Idee: Optional `"activeTab"` (kein `"tabs"`) ergänzen, beim Capture-Start `tab.title` einmalig auslesen, auf eine feste Maximallänge kürzen (z. B. `24 Zeichen + …` in der Telemetriezeile bzw. Ellipsis im Track-Hero-Subtitel, Fallback `AKTIVER TAB`), bei `[ STOP CAPTURE ]` sofort wieder löschen und in [SECURITY.md](docs/SECURITY.md) + [test_manifest.py](tests/extension/test_manifest.py) explizit dokumentieren/absichern.
+Ausgearbeitete Feature- und UX-Ideen außerhalb der verbindlichen Phasen-Checkliste werden strukturiert in [BACKLOG.md](docs/BACKLOG.md) gepflegt und interaktiv über den Skill [backlog/SKILL.md](.agents/skills/backlog/SKILL.md) erarbeitet.
