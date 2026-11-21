@@ -197,10 +197,27 @@ def check_git_status() -> bool:
                 )
             else:
                 log_warn(
-                    f"Remote '{remote_label}' is at {remote_sha[:7]} while local HEAD is {local_sha[:7]} (behind or diverged). Run: git fetch && git status"
+                    f"Remote '{remote_label}' is at {remote_sha[:7]} while local HEAD is {local_sha[:7]} (behind or diverged, e.g. after a history rewrite). Check with 'git fetch origin && git status'; to align cleanly without local commits: 'git reset --hard {remote_label}'."
                 )
         else:
             log_warn(f"Could not query remote '{remote_label}' via git ls-remote.")
+
+        email_res = subprocess.run(
+            ["git", "config", "--get", "user.email"],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        configured_email = email_res.stdout.strip() if email_res.returncode == 0 else ""
+        if configured_email:
+            if configured_email.endswith("@users.noreply.github.com"):
+                log_pass("Git user.email uses a GitHub noreply address.")
+            else:
+                log_warn(
+                    "Git user.email is not a GitHub noreply address. Recommended: git config --global user.email '<id>+<user>@users.noreply.github.com'"
+                )
+        else:
+            log_warn("Git user.email is not configured in git config.")
         return True
     except Exception as e:
         log_warn(f"Could not fully verify git remote: {e}")

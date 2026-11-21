@@ -33,8 +33,17 @@ Dieser Skill führt eine vollständige Systemdiagnose durch, um sicherzustellen,
      ```
    - **Port 8000 belegt:**
      Prüfe, ob bereits ein FastAPI/Uvicorn-Server im Hintergrund läuft (`lsof -i :8000` oder `ss -tulpn | grep 8000`).
-   - **Git nicht synchron:**
-     Prüfe `git status` und schlage dem Nutzer `git pull origin main` oder `git push` vor.
+   - **Git nicht synchron / Multi-Device-Sync:**
+     1. Prüfe zuerst `git status -sb`, damit niemals ungesicherte lokale Änderungen versehentlich verloren gehen.
+     2. Liegt ein einfacher Rückstand/Vorsprung vor, schlage `git pull origin main` bzw. `git push origin main` vor.
+     3. Meldet `doctor.py` eine **divergierte Historie** (z. B. nach einem History-Rewrite) und der Arbeitsbaum ist sauber, hole dir eine kurze Bestätigung vom Nutzer und führe dann aus:
+        ```bash
+        git fetch origin && git reset --hard origin/main
+        ```
+     4. Warnt `doctor.py`, dass `git config user.email` noch keine GitHub-Noreply-Adresse ist, empfehle bzw. setze (nach Freigabe):
+        ```bash
+        git config --global user.email "<id>+<user>@users.noreply.github.com"
+        ```
    - **Pytest schlägt fehl:**
      Zeige die fehlschlagenden Tests und biete die direkte Fehlerbehebung an.
 

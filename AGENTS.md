@@ -43,6 +43,7 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
    - Bei jeder Änderung, die neue Abhängigkeiten (`pip`, System-Pakete wie `ffmpeg`), geänderte Endpunkte, Konfigurationsschritte oder neue Extension-Funktionen mit sich bringt, wird die `README.md` **im selben Schritt** aktualisiert.
    - Relevante theoretische Hintergründe und programmtechnische Code-Analysen werden in `docs/concepts/` dokumentiert bzw. ergänzt.
    - Nach Abschluss einer Etappe wird der Fortschritt in `docs/PROJECT_PLAN.md` abgehakt (`[x]`).
+   - **Portable Pfade im Repository:** Klickbare `file://`-Links gelten nur für Chat-Antworten und temporäre Artifacts. In eingecheckten Repo-Dateien (`README.md`, `docs/**`) werden ausschließlich relative Links und generische Platzhalter (`<user>`, `<repo-root>`) genutzt – abgesichert durch `tests/test_repo_hygiene.py`.
 3. **Programmtechnischer Walkthrough & Nutzer-Go (Commit-Gate):**
    - Gehe den geschriebenen Code im Chat programmtechnisch durch (was tut welche Zeile/Funktion).
    - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit (und auf Wunsch bzw. Nachfrage direkt gemeinsam der `git push`). Frage am Ende einer Etappe immer klar nach **Commit & Push** zusammen.
