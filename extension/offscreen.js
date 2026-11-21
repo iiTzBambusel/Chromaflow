@@ -1,5 +1,11 @@
-import { MSG_TARGETS, MSG_TYPES } from "./shared/config.js";
+import {
+  MSG_TARGETS,
+  MSG_TYPES,
+  SLIDING_WINDOW_SEC,
+} from "./shared/config.js";
+import { createAnalysisDispatcher } from "./offscreen/analysis_dispatcher.js";
 import { createCaptureAudioGraph } from "./offscreen/audio_graph.js";
+import { PcmRingBuffer } from "./offscreen/pcm_buffer.js";
 
 let activeSession = null;
 let operationQueue = Promise.resolve();
@@ -23,9 +29,30 @@ function stopMediaStreamTracks(mediaStream) {
   }
 }
 
+async function sendAnalysisUpdate(tabId, snapshot) {
+  try {
+    await chrome.runtime.sendMessage({
+      target: MSG_TARGETS.BACKGROUND,
+      type: MSG_TYPES.ANALYSIS_UPDATE,
+      tabId: tabId ?? null,
+      snapshot,
+    });
+  } catch {
+    // Background service worker may be waking or closing
+  }
+}
+
 async function stopActiveCapture() {
   const session = activeSession;
   activeSession = null;
+  if (session?.dispatcher) {
+    try {
+      await session.dispatcher.stop();
+    } catch {
+      // Ignore dispatcher stop errors during teardown
+    }
+  }
+  session?.pcmBuffer?.clear();
   if (session?.graph) {
     await session.graph.dispose();
   }
@@ -33,8 +60,18 @@ async function stopActiveCapture() {
 }
 
 async function handleUnexpectedStreamEnded(tabId) {
+  let sessionToStop = null;
   if (activeSession && (tabId == null || activeSession.tabId === tabId)) {
+    sessionToStop = activeSession;
     activeSession = null;
+  }
+  if (sessionToStop) {
+    try {
+      await sessionToStop.dispatcher?.stop();
+    } catch {
+      // Ignore dispatcher cleanup errors on unexpected stream end
+    }
+    sessionToStop.pcmBuffer?.clear();
   }
   try {
     await chrome.runtime.sendMessage({
@@ -79,11 +116,18 @@ async function startCaptureFromStreamId(streamId, tabId) {
     };
   }
 
+  let pcmBuffer = null;
   let graph;
   try {
     graph = await createCaptureAudioGraph(mediaStream, {
       onTrackEnded: () => {
         void handleUnexpectedStreamEnded(normalizedTabId);
+      },
+      onPcmChunk: (chunk, sampleRate) => {
+        if (!pcmBuffer) {
+          pcmBuffer = new PcmRingBuffer(sampleRate, SLIDING_WINDOW_SEC);
+        }
+        pcmBuffer.push(chunk);
       },
     });
   } catch (err) {
@@ -95,10 +139,29 @@ async function startCaptureFromStreamId(streamId, tabId) {
     };
   }
 
+  if (!pcmBuffer) {
+    pcmBuffer = new PcmRingBuffer(graph.sampleRate, SLIDING_WINDOW_SEC);
+  }
+
+  const dispatcher = createAnalysisDispatcher({
+    sampleRate: graph.sampleRate,
+    buffer: pcmBuffer,
+    onUpdate: (snapshot) => {
+      if (activeSession?.dispatcher === dispatcher) {
+        activeSession.lastAnalysis = snapshot;
+        void sendAnalysisUpdate(normalizedTabId, snapshot);
+      }
+    },
+  });
+
   activeSession = {
     tabId: normalizedTabId,
     graph,
+    pcmBuffer,
+    dispatcher,
+    lastAnalysis: null,
   };
+  dispatcher.start();
 
   return {
     ok: true,
@@ -106,6 +169,7 @@ async function startCaptureFromStreamId(streamId, tabId) {
     sampleRate: graph.sampleRate,
     channelCount: graph.channelCount,
     passthroughActive: graph.passthroughActive,
+    pcmTapActive: graph.pcmTapActive,
     audioContextState: graph.audioContext.state,
   };
 }
@@ -119,7 +183,10 @@ function getCurrentStatus() {
       sampleRate: null,
       channelCount: null,
       passthroughActive: false,
+      pcmTapActive: false,
       audioContextState: null,
+      bufferedSec: 0,
+      lastAnalysis: null,
     };
   }
 
@@ -128,6 +195,8 @@ function getCurrentStatus() {
     capturing: true,
     tabId: activeSession.tabId,
     ...activeSession.graph.getInfo(),
+    bufferedSec: activeSession.pcmBuffer?.durationSec ?? 0,
+    lastAnalysis: activeSession.lastAnalysis ?? null,
   };
 }
 

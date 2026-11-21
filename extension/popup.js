@@ -1,4 +1,5 @@
 import {
+  ANALYSIS_STATES,
   CAPTURE_STATES,
   HEALTH_ENDPOINT,
   HEALTH_STATES,
@@ -26,6 +27,14 @@ const captureErrorEl = document.getElementById("capture-error");
 const captureToggleBtnEl = document.getElementById("capture-toggle-btn");
 const captureToggleLabelEl = document.getElementById("capture-toggle-label");
 
+const analysisBadgeEl = document.getElementById("analysis-badge");
+const analysisLabelEl = document.getElementById("analysis-label");
+const analysisBpmEl = document.getElementById("analysis-bpm");
+const analysisKeyEl = document.getElementById("analysis-key");
+const analysisConfidenceEl = document.getElementById("analysis-confidence");
+const analysisWindowEl = document.getElementById("analysis-window");
+const analysisHintEl = document.getElementById("analysis-hint");
+
 const STATE_LABELS = Object.freeze({
   [HEALTH_STATES.CHECKING]: "Prüfe Verbindung…",
   [HEALTH_STATES.ONLINE]: "Verbunden",
@@ -38,6 +47,15 @@ const CAPTURE_STATE_LABELS = Object.freeze({
   [CAPTURE_STATES.STARTING]: "Startet…",
   [CAPTURE_STATES.CAPTURING]: "Aktiv",
   [CAPTURE_STATES.ERROR]: "Fehler",
+});
+
+const ANALYSIS_STATE_LABELS = Object.freeze({
+  [ANALYSIS_STATES.IDLE]: "Bereit",
+  [ANALYSIS_STATES.BUFFERING]: "Puffert…",
+  [ANALYSIS_STATES.OK]: "Aktiv",
+  [ANALYSIS_STATES.SILENT]: "Stille",
+  [ANALYSIS_STATES.RECONNECTING]: "Reconnect…",
+  [ANALYSIS_STATES.ERROR]: "Fehler",
 });
 
 let activeTabId = null;
@@ -196,6 +214,85 @@ function renderCaptureState(snapshot) {
   }
 }
 
+function renderAnalysisState(snapshot) {
+  const state = snapshot?.state;
+  const resolvedState = ANALYSIS_STATE_LABELS[state]
+    ? state
+    : ANALYSIS_STATES.IDLE;
+
+  analysisBadgeEl.dataset.analysisState = resolvedState;
+  analysisLabelEl.textContent = ANALYSIS_STATE_LABELS[resolvedState];
+
+  if (resolvedState === ANALYSIS_STATES.IDLE) {
+    analysisBpmEl.textContent = "—";
+    analysisKeyEl.textContent = "—";
+    analysisConfidenceEl.textContent = "—";
+    analysisWindowEl.textContent = "—";
+    analysisHintEl.textContent = "";
+    analysisHintEl.classList.remove("hint-box--error");
+    analysisHintEl.hidden = true;
+    return;
+  }
+
+  analysisBpmEl.textContent =
+    typeof snapshot?.bpm === "number" && Number.isFinite(snapshot.bpm)
+      ? `${snapshot.bpm.toFixed(1)} BPM`
+      : resolvedState === ANALYSIS_STATES.BUFFERING
+        ? "SYNC…"
+        : "—";
+
+  analysisKeyEl.textContent =
+    typeof snapshot?.key === "string" && snapshot.key ? snapshot.key : "—";
+
+  analysisConfidenceEl.textContent =
+    typeof snapshot?.confidence === "number" &&
+    Number.isFinite(snapshot.confidence)
+      ? `${Math.round(snapshot.confidence * 100)} %`
+      : "—";
+
+  if (
+    typeof snapshot?.duration === "number" &&
+    Number.isFinite(snapshot.duration) &&
+    typeof snapshot?.sampleRate === "number" &&
+    Number.isFinite(snapshot.sampleRate)
+  ) {
+    analysisWindowEl.textContent = `${snapshot.duration.toFixed(1)} s @ ${(
+      snapshot.sampleRate / 1000
+    ).toFixed(2)} kHz`;
+  } else if (
+    typeof snapshot?.bufferedSec === "number" &&
+    Number.isFinite(snapshot.bufferedSec)
+  ) {
+    analysisWindowEl.textContent = `${snapshot.bufferedSec.toFixed(1)} s gepuffert`;
+  } else {
+    analysisWindowEl.textContent = "—";
+  }
+
+  if (resolvedState === ANALYSIS_STATES.SILENT) {
+    analysisHintEl.textContent = "Kein Audiosignal im Tab erkannt.";
+    analysisHintEl.classList.remove("hint-box--error");
+    analysisHintEl.hidden = false;
+  } else if (resolvedState === ANALYSIS_STATES.RECONNECTING) {
+    analysisHintEl.textContent =
+      typeof snapshot?.error === "string" && snapshot.error
+        ? snapshot.error
+        : "Verbindung zum Backend unterbrochen – Reconnect läuft…";
+    analysisHintEl.classList.remove("hint-box--error");
+    analysisHintEl.hidden = false;
+  } else if (resolvedState === ANALYSIS_STATES.ERROR) {
+    analysisHintEl.textContent =
+      typeof snapshot?.error === "string" && snapshot.error
+        ? snapshot.error
+        : "Analyse fehlgeschlagen.";
+    analysisHintEl.classList.add("hint-box--error");
+    analysisHintEl.hidden = false;
+  } else {
+    analysisHintEl.textContent = "";
+    analysisHintEl.classList.remove("hint-box--error");
+    analysisHintEl.hidden = true;
+  }
+}
+
 function requestTabStreamId(tabId) {
   return new Promise((resolve, reject) => {
     const options = typeof tabId === "number" ? { targetTabId: tabId } : {};
@@ -292,6 +389,12 @@ async function init() {
     if (areaName === "local" && changes[STORAGE_KEYS.CAPTURE_STATE]?.newValue) {
       renderCaptureState(changes[STORAGE_KEYS.CAPTURE_STATE].newValue);
     }
+    if (
+      areaName === "local" &&
+      changes[STORAGE_KEYS.ANALYSIS_STATE]?.newValue
+    ) {
+      renderAnalysisState(changes[STORAGE_KEYS.ANALYSIS_STATE].newValue);
+    }
   });
 
   try {
@@ -315,6 +418,17 @@ async function init() {
     }
   } catch {
     renderCaptureState({ state: CAPTURE_STATES.IDLE });
+  }
+
+  try {
+    const analysisSnapshot = await chrome.runtime.sendMessage({
+      type: MSG_TYPES.GET_ANALYSIS_STATE,
+    });
+    if (analysisSnapshot && typeof analysisSnapshot.state === "string") {
+      renderAnalysisState(analysisSnapshot);
+    }
+  } catch {
+    renderAnalysisState({ state: ANALYSIS_STATES.IDLE });
   }
 
   try {

@@ -204,7 +204,8 @@ body {
   cursor: wait;
 }
 
-.capture-card {
+.capture-card,
+.analysis-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -266,6 +267,61 @@ body {
 }
 
 #capture-badge[data-capture-state="error"] .status-dot {
+  background-color: var(--offline);
+}
+
+#analysis-badge[data-analysis-state="idle"],
+#analysis-badge[data-analysis-state="silent"] {
+  color: var(--muted);
+  background-color: var(--surface-elevated);
+  border-color: var(--border);
+}
+
+#analysis-badge[data-analysis-state="idle"] .status-dot,
+#analysis-badge[data-analysis-state="silent"] .status-dot {
+  background-color: var(--muted);
+}
+
+#analysis-badge[data-analysis-state="buffering"] {
+  color: var(--checking);
+  background-color: var(--checking-bg);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+#analysis-badge[data-analysis-state="buffering"] .status-dot {
+  background-color: var(--checking);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+#analysis-badge[data-analysis-state="ok"] {
+  color: var(--online);
+  background-color: var(--online-bg);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+#analysis-badge[data-analysis-state="ok"] .status-dot {
+  background-color: var(--online);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+#analysis-badge[data-analysis-state="reconnecting"] {
+  color: var(--error);
+  background-color: var(--error-bg);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+#analysis-badge[data-analysis-state="reconnecting"] .status-dot {
+  background-color: var(--error);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+#analysis-badge[data-analysis-state="error"] {
+  color: var(--offline);
+  background-color: var(--offline-bg);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+#analysis-badge[data-analysis-state="error"] .status-dot {
   background-color: var(--offline);
 }
 

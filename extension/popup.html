@@ -87,6 +87,37 @@
       </button>
     </section>
 
+    <section class="analysis-card" aria-live="polite">
+      <div class="capture-header">
+        <h2 class="section-title">Live-Analyse</h2>
+        <div id="analysis-badge" class="status-badge" data-analysis-state="idle">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="analysis-label">Bereit</span>
+        </div>
+      </div>
+
+      <dl class="meta-grid">
+        <div class="meta-row">
+          <dt>Tempo (BPM)</dt>
+          <dd id="analysis-bpm" class="mono">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Tonart (Key)</dt>
+          <dd id="analysis-key" class="mono">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Konfidenz</dt>
+          <dd id="analysis-confidence" class="mono">—</dd>
+        </div>
+        <div class="meta-row">
+          <dt>Fenster</dt>
+          <dd id="analysis-window" class="mono">—</dd>
+        </div>
+      </dl>
+
+      <p id="analysis-hint" class="hint-box" hidden></p>
+    </section>
+
     <footer class="footer">Manifest V3 · Lokale WSL2-Brücke</footer>
   </main>
 

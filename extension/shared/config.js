@@ -1,7 +1,21 @@
 export const BACKEND_BASE_URL = "http://localhost:8000";
 export const HEALTH_ENDPOINT = `${BACKEND_BASE_URL}/health`;
+export const ANALYZE_ENDPOINT = `${BACKEND_BASE_URL}/api/analyze`;
+export const SESSIONS_ENDPOINT = `${BACKEND_BASE_URL}/api/sessions`;
 export const EXPECTED_SERVICE_NAME = "chromaflow-backend";
 export const HEALTH_TIMEOUT_MS = 3000;
+export const ANALYSIS_TIMEOUT_MS = 8000;
+export const SESSION_DELETE_TIMEOUT_MS = 1500;
+export const SLIDING_WINDOW_SEC = 5.0;
+export const DISPATCH_INTERVAL_MS = 1500;
+export const MIN_CHUNK_DURATION_SEC = 0.5;
+export const TARGET_ANALYSIS_SAMPLE_RATE = 22050;
+export const BACKEND_ALLOWED_SAMPLE_RATES = Object.freeze([
+  16000, 22050, 32000, 44100, 48000, 96000,
+]);
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const BACKOFF_BASE_MS = 1000;
+export const BACKOFF_MAX_MS = 15000;
 export const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 
 export const HEALTH_STATES = Object.freeze({
@@ -18,6 +32,15 @@ export const CAPTURE_STATES = Object.freeze({
   ERROR: "error",
 });
 
+export const ANALYSIS_STATES = Object.freeze({
+  IDLE: "idle",
+  BUFFERING: "buffering",
+  OK: "ok",
+  SILENT: "silent",
+  RECONNECTING: "reconnecting",
+  ERROR: "error",
+});
+
 export const MSG_TARGETS = Object.freeze({
   BACKGROUND: "background",
   OFFSCREEN: "offscreen",
@@ -27,9 +50,11 @@ export const MSG_TYPES = Object.freeze({
   GET_HEALTH: "chromaflow:get-health",
   CHECK_HEALTH: "chromaflow:check-health",
   GET_CAPTURE_STATE: "chromaflow:get-capture-state",
+  GET_ANALYSIS_STATE: "chromaflow:get-analysis-state",
   START_CAPTURE: "chromaflow:start-capture",
   STOP_CAPTURE: "chromaflow:stop-capture",
   CAPTURE_ENDED: "chromaflow:capture-ended",
+  ANALYSIS_UPDATE: "chromaflow:analysis-update",
   OFFSCREEN_START_CAPTURE: "chromaflow:offscreen-start-capture",
   OFFSCREEN_STOP_CAPTURE: "chromaflow:offscreen-stop-capture",
   OFFSCREEN_GET_STATUS: "chromaflow:offscreen-get-status",
@@ -38,6 +63,7 @@ export const MSG_TYPES = Object.freeze({
 export const STORAGE_KEYS = Object.freeze({
   BACKEND_HEALTH: "backendHealth",
   CAPTURE_STATE: "captureState",
+  ANALYSIS_STATE: "analysisState",
 });
 
 export const BADGE_STYLE = Object.freeze({

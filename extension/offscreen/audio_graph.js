@@ -1,4 +1,5 @@
 export const DEFAULT_ANALYSER_FFT_SIZE = 2048;
+export const DEFAULT_WORKLET_CHUNK_SIZE = 4096;
 
 function stopStreamTracks(mediaStream) {
   if (!mediaStream || typeof mediaStream.getTracks !== "function") {
@@ -15,14 +16,17 @@ function stopStreamTracks(mediaStream) {
 
 /**
  * Create a Web Audio graph that passes captured tab audio through to the
- * system output (AudioDestinationNode) while exposing an AnalyserNode tap.
+ * system output (AudioDestinationNode) while exposing an AnalyserNode tap
+ * and an optional AudioWorkletNode PCM stream tap.
  */
 export async function createCaptureAudioGraph(
   mediaStream,
   {
     onTrackEnded = null,
+    onPcmChunk = null,
     audioContextOptions = undefined,
     fftSize = DEFAULT_ANALYSER_FFT_SIZE,
+    workletChunkSize = DEFAULT_WORKLET_CHUNK_SIZE,
   } = {}
 ) {
   const audioTracks =
@@ -41,6 +45,9 @@ export async function createCaptureAudioGraph(
 
   let sourceNode = null;
   let analyserNode = null;
+  let pcmWorkletNode = null;
+  let silentGainNode = null;
+  let disposed = false;
 
   try {
     if (audioContext.state === "suspended") {
@@ -54,8 +61,55 @@ export async function createCaptureAudioGraph(
     analyserNode = audioContext.createAnalyser();
     analyserNode.fftSize = fftSize;
     sourceNode.connect(analyserNode);
+
+    if (typeof onPcmChunk === "function") {
+      const workletUrl = new URL("./pcm_worklet.js", import.meta.url).href;
+      await audioContext.audioWorklet.addModule(workletUrl);
+      pcmWorkletNode = new AudioWorkletNode(
+        audioContext,
+        "chromaflow-pcm-processor",
+        {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+          processorOptions: { chunkSize: workletChunkSize },
+        }
+      );
+      pcmWorkletNode.port.onmessage = (event) => {
+        if (!disposed && event.data instanceof Float32Array) {
+          try {
+            onPcmChunk(event.data, audioContext.sampleRate);
+          } catch {
+            // Keep audio passthrough running even if consumer fails
+          }
+        }
+      };
+
+      // Route worklet through a muted GainNode so Chromium keeps pulling process().
+      silentGainNode = audioContext.createGain();
+      silentGainNode.gain.value = 0;
+      sourceNode.connect(pcmWorkletNode);
+      pcmWorkletNode.connect(silentGainNode);
+      silentGainNode.connect(audioContext.destination);
+    }
   } catch (err) {
     stopStreamTracks(mediaStream);
+    if (pcmWorkletNode) {
+      try {
+        pcmWorkletNode.port.postMessage({ type: "stop" });
+        pcmWorkletNode.port.onmessage = null;
+        pcmWorkletNode.disconnect();
+      } catch {
+        // Ignore worklet teardown errors during rollback
+      }
+    }
+    if (silentGainNode) {
+      try {
+        silentGainNode.disconnect();
+      } catch {
+        // Ignore silent gain teardown errors during rollback
+      }
+    }
     if (sourceNode) {
       try {
         sourceNode.disconnect();
@@ -92,8 +146,6 @@ export async function createCaptureAudioGraph(
       ? trackSettings.channelCount
       : sourceNode.channelCount || audioContext.destination.channelCount || 2;
 
-  let disposed = false;
-
   const handleUnexpectedTrackEnd = () => {
     if (disposed) {
       return;
@@ -121,6 +173,24 @@ export async function createCaptureAudioGraph(
     }
 
     stopStreamTracks(mediaStream);
+
+    if (pcmWorkletNode) {
+      try {
+        pcmWorkletNode.port.postMessage({ type: "stop" });
+        pcmWorkletNode.port.onmessage = null;
+        pcmWorkletNode.disconnect();
+      } catch {
+        // Ignore worklet disconnect failures during teardown
+      }
+    }
+
+    if (silentGainNode) {
+      try {
+        silentGainNode.disconnect();
+      } catch {
+        // Ignore silent gain disconnect failures during teardown
+      }
+    }
 
     try {
       sourceNode.disconnect();
@@ -161,6 +231,7 @@ export async function createCaptureAudioGraph(
       sampleRate: audioContext.sampleRate,
       channelCount,
       passthroughActive: !disposed,
+      pcmTapActive: Boolean(pcmWorkletNode) && !disposed,
       audioContextState: audioContext.state,
       disposed,
     };
@@ -170,11 +241,15 @@ export async function createCaptureAudioGraph(
     audioContext,
     sourceNode,
     analyserNode,
+    pcmWorkletNode,
     mediaStream,
     sampleRate: audioContext.sampleRate,
     channelCount,
     get passthroughActive() {
       return !disposed;
+    },
+    get pcmTapActive() {
+      return Boolean(pcmWorkletNode) && !disposed;
     },
     get disposed() {
       return disposed;

@@ -1,4 +1,5 @@
 import {
+  ANALYSIS_STATES,
   BADGE_STYLE,
   CAPTURE_STATES,
   EXPECTED_SERVICE_NAME,
@@ -12,6 +13,7 @@ import {
 } from "./shared/config.js";
 
 let creatingOffscreenPromise = null;
+const VALID_ANALYSIS_STATES = new Set(Object.values(ANALYSIS_STATES));
 
 function buildHealthSnapshot({
   state,
@@ -48,6 +50,78 @@ function buildCaptureSnapshot({
     startedAt,
     error,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+function buildAnalysisSnapshot({
+  state = ANALYSIS_STATES.IDLE,
+  bpm = null,
+  key = null,
+  confidence = null,
+  keyConfidence = null,
+  bpmConfidence = null,
+  duration = null,
+  sampleRate = null,
+  bufferedSec = null,
+  chunksSent = 0,
+  retryCount = 0,
+  nextRetryMs = null,
+  httpStatus = null,
+  error = null,
+  updatedAt = null,
+} = {}) {
+  const resolvedState = VALID_ANALYSIS_STATES.has(state)
+    ? state
+    : ANALYSIS_STATES.IDLE;
+  return {
+    state: resolvedState,
+    bpm: typeof bpm === "number" && Number.isFinite(bpm) ? bpm : null,
+    key: typeof key === "string" && key ? key : null,
+    confidence:
+      typeof confidence === "number" && Number.isFinite(confidence)
+        ? confidence
+        : null,
+    keyConfidence:
+      typeof keyConfidence === "number" && Number.isFinite(keyConfidence)
+        ? keyConfidence
+        : null,
+    bpmConfidence:
+      typeof bpmConfidence === "number" && Number.isFinite(bpmConfidence)
+        ? bpmConfidence
+        : null,
+    duration:
+      typeof duration === "number" && Number.isFinite(duration)
+        ? duration
+        : null,
+    sampleRate:
+      typeof sampleRate === "number" && Number.isFinite(sampleRate)
+        ? sampleRate
+        : null,
+    bufferedSec:
+      typeof bufferedSec === "number" && Number.isFinite(bufferedSec)
+        ? bufferedSec
+        : null,
+    chunksSent:
+      typeof chunksSent === "number" && Number.isFinite(chunksSent)
+        ? chunksSent
+        : 0,
+    retryCount:
+      typeof retryCount === "number" && Number.isFinite(retryCount)
+        ? retryCount
+        : 0,
+    nextRetryMs:
+      typeof nextRetryMs === "number" && Number.isFinite(nextRetryMs)
+        ? nextRetryMs
+        : null,
+    httpStatus:
+      typeof httpStatus === "number" && Number.isFinite(httpStatus)
+        ? httpStatus
+        : null,
+    error: typeof error === "string" && error ? error : null,
+    updatedAt:
+      typeof updatedAt === "string" && updatedAt
+        ? updatedAt
+        : new Date().toISOString(),
   };
 }
 
@@ -91,6 +165,12 @@ async function persistCaptureState(snapshot) {
     [STORAGE_KEYS.CAPTURE_STATE]: snapshot,
   });
   await syncBadge();
+}
+
+async function persistAnalysisState(snapshot) {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.ANALYSIS_STATE]: snapshot,
+  });
 }
 
 async function hasOffscreenDocument() {
@@ -160,6 +240,9 @@ async function reconcileCaptureState() {
     ) {
       const idleSnapshot = buildCaptureSnapshot({ state: CAPTURE_STATES.IDLE });
       await persistCaptureState(idleSnapshot);
+      await persistAnalysisState(
+        buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+      );
       return idleSnapshot;
     }
     await syncBadge();
@@ -185,6 +268,9 @@ async function reconcileCaptureState() {
             : new Date().toISOString(),
       });
       await persistCaptureState(activeSnapshot);
+      if (status.lastAnalysis && typeof status.lastAnalysis === "object") {
+        await persistAnalysisState(buildAnalysisSnapshot(status.lastAnalysis));
+      }
       return activeSnapshot;
     }
   } catch {
@@ -194,6 +280,9 @@ async function reconcileCaptureState() {
   await closeOffscreenDocumentIfOpen();
   const idleSnapshot = buildCaptureSnapshot({ state: CAPTURE_STATES.IDLE });
   await persistCaptureState(idleSnapshot);
+  await persistAnalysisState(
+    buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+  );
   return idleSnapshot;
 }
 
@@ -206,6 +295,9 @@ async function startCapture({ streamId, tabId = null }) {
       error: "Fehlende Tab-Capture-Stream-ID.",
     });
     await persistCaptureState(errSnapshot);
+    await persistAnalysisState(
+      buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+    );
     return errSnapshot;
   }
 
@@ -236,6 +328,9 @@ async function startCapture({ streamId, tabId = null }) {
         error: null,
       });
       await persistCaptureState(activeSnapshot);
+      await persistAnalysisState(
+        buildAnalysisSnapshot({ state: ANALYSIS_STATES.BUFFERING })
+      );
       return activeSnapshot;
     }
 
@@ -247,6 +342,9 @@ async function startCapture({ streamId, tabId = null }) {
         response?.error || "Offscreen-Capture konnte nicht gestartet werden.",
     });
     await persistCaptureState(errSnapshot);
+    await persistAnalysisState(
+      buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+    );
     return errSnapshot;
   } catch (err) {
     await closeOffscreenDocumentIfOpen();
@@ -256,6 +354,9 @@ async function startCapture({ streamId, tabId = null }) {
       error: err?.message || "Offscreen-Capture fehlgeschlagen.",
     });
     await persistCaptureState(errSnapshot);
+    await persistAnalysisState(
+      buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+    );
     return errSnapshot;
   }
 }
@@ -275,6 +376,9 @@ async function stopCapture() {
   await closeOffscreenDocumentIfOpen();
   const idleSnapshot = buildCaptureSnapshot({ state: CAPTURE_STATES.IDLE });
   await persistCaptureState(idleSnapshot);
+  await persistAnalysisState(
+    buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+  );
   return idleSnapshot;
 }
 
@@ -282,7 +386,38 @@ async function handleCaptureEnded() {
   await closeOffscreenDocumentIfOpen();
   const idleSnapshot = buildCaptureSnapshot({ state: CAPTURE_STATES.IDLE });
   await persistCaptureState(idleSnapshot);
+  await persistAnalysisState(
+    buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
+  );
   return { ok: true, captureState: idleSnapshot };
+}
+
+async function handleAnalysisUpdate({ tabId = null, snapshot = null } = {}) {
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.CAPTURE_STATE);
+  const captureState = stored?.[STORAGE_KEYS.CAPTURE_STATE];
+  if (captureState?.state !== CAPTURE_STATES.CAPTURING) {
+    return { ok: true, ignored: true };
+  }
+  if (
+    typeof tabId === "number" &&
+    typeof captureState?.tabId === "number" &&
+    captureState.tabId !== tabId
+  ) {
+    return { ok: true, ignored: true };
+  }
+
+  const normalized = buildAnalysisSnapshot(snapshot || {});
+  await persistAnalysisState(normalized);
+  return { ok: true, analysisState: normalized };
+}
+
+async function getAnalysisState() {
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.ANALYSIS_STATE);
+  const cached = stored?.[STORAGE_KEYS.ANALYSIS_STATE];
+  if (cached && typeof cached.state === "string") {
+    return buildAnalysisSnapshot(cached);
+  }
+  return buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE });
 }
 
 async function handleTabRemoved(removedTabId) {
@@ -494,6 +629,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             err?.message ||
             "Capture-Beendigung konnte nicht verarbeitet werden.",
         })
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.ANALYSIS_UPDATE) {
+    handleAnalysisUpdate({
+      tabId: message.tabId,
+      snapshot: message.snapshot,
+    })
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error:
+            err?.message ||
+            "Analyse-Status konnte nicht aktualisiert werden.",
+        })
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.GET_ANALYSIS_STATE) {
+    getAnalysisState()
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse(
+          buildAnalysisSnapshot({
+            state: ANALYSIS_STATES.ERROR,
+            error:
+              err?.message || "Analyse-Status konnte nicht geladen werden.",
+          })
+        )
       );
     return true;
   }
