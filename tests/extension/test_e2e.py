@@ -1,6 +1,6 @@
 """Real Chromium E2E tests for the Chromaflow MV3 extension using Playwright."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ from playwright.sync_api import BrowserContext, Page, sync_playwright
 import pytest
 import uvicorn
 
-from backend.main import app
+from backend.main import app, buffer_manager
 
 EXTENSION_DIR = Path(__file__).resolve().parents[2] / "extension"
 
@@ -503,5 +503,619 @@ def test_extension_e2e_web_audio_passthrough_graph_and_teardown(
         assert result["externalEndedCount"] == 1
         assert result["graph2Disposed"] is True
         assert result["graph2CtxState"] == "closed"
+
+        assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+
+
+def test_extension_e2e_ring_buffer_resample_96khz_and_wav_roundtrip(
+    tmp_path: Path,
+) -> None:
+    """Verify 96 kHz PcmRingBuffer, OfflineAudioContext resampling to 22.05 kHz, WAV encoding, and backend DSP."""
+    port_free = _is_port_8000_free()
+    backend_ctx = _run_backend_on_port_8000() if port_free else nullcontext()
+
+    try:
+        with backend_ctx, _open_extension_context(tmp_path) as (context, extension_id):
+            page = context.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            page.goto(f"chrome-extension://{extension_id}/popup.html")
+
+            result = page.evaluate(
+                """async () => {
+                    const { PcmRingBuffer, resampleMonoPcm, encodeWavPcm16 } = await import('./offscreen/pcm_buffer.js');
+
+                    // 1. Verify PcmRingBuffer sliding window wrap-around at 96 kHz
+                    const ring = new PcmRingBuffer(96000, 5.0);
+                    const totalWrite = 96000 * 6;
+                    const chunkLen = 4096;
+                    for (let offset = 0; offset < totalWrite; offset += chunkLen) {
+                        const len = Math.min(chunkLen, totalWrite - offset);
+                        const chunk = new Float32Array(len);
+                        for (let i = 0; i < len; i += 1) {
+                            chunk[i] = offset + i;
+                        }
+                        ring.push(chunk);
+                    }
+                    const win = ring.getWindow();
+                    const expectedFirst = totalWrite - ring.capacity;
+
+                    // 2. Verify delta extraction + overflow fallback without gaps or duplicates
+                    const deltaRing = new PcmRingBuffer(96000, 5.0);
+                    deltaRing.push(new Float32Array(96000 * 1.5));
+                    const ext1 = deltaRing.extractPending({ forceFullWindow: false, minDurationSec: 0.5 });
+                    deltaRing.acknowledge(ext1.targetAck);
+                    const pendingAfterAck = deltaRing.pendingCount;
+                    deltaRing.push(new Float32Array(96000 * 1.0));
+                    const ext2 = deltaRing.extractPending({ forceFullWindow: false, minDurationSec: 0.5 });
+                    deltaRing.push(new Float32Array(96000 * 6.0));
+                    const extOverflow = deltaRing.extractPending({ forceFullWindow: false, minDurationSec: 0.5 });
+
+                    // 3. Synthesize 5s A Minor + 128 BPM click track at 96 kHz, resample -> 22.05 kHz WAV -> POST /api/analyze
+                    const sr = 96000;
+                    const durationSec = 5.0;
+                    const nSamples = sr * durationSec;
+                    const synthBuf = new PcmRingBuffer(sr, 5.0);
+                    const freqs = [220.0, 261.63, 329.63];
+                    const beatInterval = 60.0 / 128.0;
+                    const clickLenSec = 0.025;
+                    const decayTau = clickLenSec / 4.0;
+
+                    const track = new Float32Array(nSamples);
+                    for (let i = 0; i < nSamples; i += 1) {
+                        const t = i / sr;
+                        let chordSum = 0;
+                        for (const f of freqs) {
+                            chordSum += Math.sin(2 * Math.PI * f * t);
+                        }
+                        const chordVal = (chordSum / freqs.length) * 0.6;
+
+                        const beatPos = t % beatInterval;
+                        let clickVal = 0;
+                        if (beatPos < clickLenSec) {
+                            clickVal =
+                                Math.sin(2 * Math.PI * 1000.0 * beatPos) *
+                                Math.exp(-beatPos / decayTau) *
+                                0.35;
+                        }
+                        track[i] = Math.max(-1, Math.min(1, chordVal + clickVal));
+                    }
+
+                    for (let offset = 0; offset < track.length; offset += 4096) {
+                        synthBuf.push(track.subarray(offset, offset + 4096));
+                    }
+
+                    const resampled = await resampleMonoPcm(synthBuf.getWindow(), sr, 22050);
+                    const wavBytes = encodeWavPcm16(resampled.samples, resampled.sampleRate);
+                    const wavHeader = String.fromCharCode(...wavBytes.slice(0, 4)) + String.fromCharCode(...wavBytes.slice(8, 12));
+
+                    const resp = await fetch('http://localhost:8000/api/analyze', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'audio/wav' },
+                        body: wavBytes,
+                    });
+                    const body = await resp.json();
+
+                    return {
+                        ringCapacity: ring.capacity,
+                        ringSize: ring.size,
+                        ringDuration: ring.durationSec,
+                        winLength: win.length,
+                        winFirst: win[0],
+                        winLast: win[win.length - 1],
+                        expectedFirst,
+                        expectedLast: totalWrite - 1,
+                        ext1Len: ext1.samples.length,
+                        ext1Full: ext1.isFullWindow,
+                        pendingAfterAck,
+                        ext2Len: ext2.samples.length,
+                        ext2Full: ext2.isFullWindow,
+                        overflowFlag: extOverflow.overflowed,
+                        overflowFull: extOverflow.isFullWindow,
+                        overflowLen: extOverflow.samples.length,
+                        resampledRate: resampled.sampleRate,
+                        resampledLen: resampled.samples.length,
+                        wavHeader,
+                        wavByteLength: wavBytes.byteLength,
+                        httpStatus: resp.status,
+                        body,
+                    };
+                }"""
+            )
+
+            assert result["ringCapacity"] == 480000
+            assert result["ringSize"] == 480000
+            assert result["ringDuration"] == 5.0
+            assert result["winLength"] == 480000
+            assert result["winFirst"] == result["expectedFirst"]
+            assert result["winLast"] == result["expectedLast"]
+
+            assert result["ext1Len"] == 144000
+            assert result["ext1Full"] is False
+            assert result["pendingAfterAck"] == 0
+            assert result["ext2Len"] == 96000
+            assert result["ext2Full"] is False
+            assert result["overflowFlag"] is True
+            assert result["overflowFull"] is True
+            assert result["overflowLen"] == 480000
+
+            assert result["resampledRate"] == 22050
+            assert abs(result["resampledLen"] - 22050 * 5) <= 5
+            assert result["wavHeader"] == "RIFFWAVE"
+            assert result["wavByteLength"] == 44 + result["resampledLen"] * 2
+
+            assert result["httpStatus"] == 200
+            assert result["body"]["status"] == "ok"
+            assert result["body"]["key"] == "A Minor"
+            assert abs(result["body"]["bpm"] - 128.0) <= 2.5
+            assert result["body"]["sample_rate"] == 22050
+            assert result["body"]["duration"] == pytest.approx(5.0, abs=0.05)
+
+            assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+    finally:
+        if port_free:
+            buffer_manager.clear_all()
+
+
+def test_extension_e2e_live_worklet_dispatcher_streaming_and_session_cleanup(
+    tmp_path: Path,
+) -> None:
+    """Verify AudioWorkletNode -> PcmRingBuffer -> AnalysisDispatcher -> FastAPI streaming & DELETE cleanup."""
+    port_free = _is_port_8000_free()
+    backend_ctx = _run_backend_on_port_8000() if port_free else nullcontext()
+
+    try:
+        with backend_ctx, _open_extension_context(tmp_path) as (context, extension_id):
+            page = context.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            page.goto(f"chrome-extension://{extension_id}/popup.html")
+
+            result = page.evaluate(
+                """async () => {
+                    const { createCaptureAudioGraph } = await import('./offscreen/audio_graph.js');
+                    const { PcmRingBuffer } = await import('./offscreen/pcm_buffer.js');
+                    const { createAnalysisDispatcher } = await import('./offscreen/analysis_dispatcher.js');
+
+                    const sourceCtx = new AudioContext();
+                    if (sourceCtx.state === 'suspended') {
+                        await sourceCtx.resume();
+                    }
+                    const streamDest = sourceCtx.createMediaStreamDestination();
+
+                    // A Minor polyphonic chord
+                    const chordGain = sourceCtx.createGain();
+                    chordGain.gain.value = 0.2;
+                    chordGain.connect(streamDest);
+                    const oscs = [220.0, 261.63, 329.63].map((freq) => {
+                        const osc = sourceCtx.createOscillator();
+                        osc.type = 'sine';
+                        osc.frequency.value = freq;
+                        osc.connect(chordGain);
+                        osc.start();
+                        return osc;
+                    });
+
+                    // Sample-accurate 128 BPM percussive click loop in the Web Audio thread
+                    const sr = sourceCtx.sampleRate;
+                    const beatSamples = Math.round((60.0 / 128.0) * sr);
+                    const clickBuffer = sourceCtx.createBuffer(1, beatSamples, sr);
+                    const clickData = clickBuffer.getChannelData(0);
+                    const clickLen = Math.max(1, Math.round(0.025 * sr));
+                    const decayTau = 0.025 / 4.0;
+                    for (let i = 0; i < clickLen && i < beatSamples; i += 1) {
+                        const t = i / sr;
+                        clickData[i] = Math.sin(2 * Math.PI * 1000.0 * t) * Math.exp(-t / decayTau) * 0.4;
+                    }
+                    const clickSource = sourceCtx.createBufferSource();
+                    clickSource.buffer = clickBuffer;
+                    clickSource.loop = true;
+                    clickSource.connect(streamDest);
+                    clickSource.start();
+
+                    let pcmBuffer = null;
+                    let workletChunks = 0;
+                    const graph = await createCaptureAudioGraph(streamDest.stream, {
+                        onPcmChunk: (chunk, sampleRate) => {
+                            if (!pcmBuffer) {
+                                pcmBuffer = new PcmRingBuffer(sampleRate, 5.0);
+                            }
+                            pcmBuffer.push(chunk);
+                            workletChunks += 1;
+                        },
+                    });
+
+                    if (!pcmBuffer) {
+                        pcmBuffer = new PcmRingBuffer(graph.sampleRate, 5.0);
+                    }
+
+                    const updates = [];
+                    const dispatcher = createAnalysisDispatcher({
+                        sampleRate: graph.sampleRate,
+                        buffer: pcmBuffer,
+                        dispatchIntervalMs: 1000,
+                        minChunkDurationSec: 0.7,
+                        onUpdate: (snapshot) => {
+                            updates.push(snapshot);
+                        },
+                    });
+                    dispatcher.start();
+
+                    const deadline = performance.now() + 12000;
+                    while (performance.now() < deadline) {
+                        const settledOk = updates.find(
+                            (u) => u.state === 'ok' && typeof u.duration === 'number' && u.duration >= 2.5
+                        );
+                        if (settledOk) {
+                            break;
+                        }
+                        await new Promise((resolve) => setTimeout(resolve, 100));
+                    }
+
+                    const graphInfo = graph.getInfo();
+                    const sessionId = dispatcher.sessionId;
+                    await dispatcher.stop();
+                    await graph.dispose();
+
+                    clickSource.stop();
+                    for (const osc of oscs) {
+                        osc.stop();
+                    }
+                    await sourceCtx.close();
+
+                    const deleteProbe = await fetch(
+                        `http://localhost:8000/api/sessions/${encodeURIComponent(sessionId)}`,
+                        { method: 'DELETE' }
+                    );
+
+                    return {
+                        workletChunks,
+                        graphInfo,
+                        sessionId,
+                        updates,
+                        deleteProbeStatus: deleteProbe.status,
+                    };
+                }"""
+            )
+
+            assert result["workletChunks"] >= 10
+            assert result["graphInfo"]["passthroughActive"] is True
+            assert result["graphInfo"]["pcmTapActive"] is True
+            assert re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                result["sessionId"],
+            )
+
+            updates = result["updates"]
+            assert any(u["state"] == "buffering" for u in updates)
+            ok_updates = [u for u in updates if u["state"] == "ok"]
+            assert ok_updates, f"Expected at least one 'ok' update, got: {updates}"
+            final_ok = ok_updates[-1]
+            assert final_ok["key"] == "A Minor"
+            assert abs(final_ok["bpm"] - 128.0) <= 3.5
+            assert final_ok["duration"] >= 2.0
+
+            # dispatcher.stop() already sent DELETE /api/sessions/{sessionId}, so probing returns 404.
+            assert result["deleteProbeStatus"] == 404
+            if port_free:
+                assert buffer_manager.active_session_count == 0
+
+            assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+    finally:
+        if port_free:
+            buffer_manager.clear_all()
+
+
+def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui(
+    tmp_path: Path,
+) -> None:
+    """Verify fatal 400/403/413 vs. retryable 503/network backoff recovery and popup analysis UI."""
+    with _open_extension_context(tmp_path) as (context, extension_id):
+        page = context.new_page()
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(f"chrome-extension://{extension_id}/popup.html")
+
+        dispatcher_res = page.evaluate(
+            """async () => {
+                const { PcmRingBuffer } = await import('./offscreen/pcm_buffer.js');
+                const {
+                    createAnalysisDispatcher,
+                    computeBackoffMs,
+                    parseRetryAfterMs,
+                } = await import('./offscreen/analysis_dispatcher.js');
+
+                // 1. Fatal statuses (400, 403, 413) stop immediately without retries
+                const fatalResults = {};
+                for (const status of [400, 403, 413]) {
+                    const buf = new PcmRingBuffer(22050, 5.0);
+                    buf.push(new Float32Array(22050));
+                    let calls = 0;
+                    const updates = [];
+                    const d = createAnalysisDispatcher({
+                        sampleRate: 22050,
+                        buffer: buf,
+                        dispatchIntervalMs: 10,
+                        backoffBaseMs: 20,
+                        backoffMaxMs: 60,
+                        fetchImpl: async () => {
+                            calls += 1;
+                            return new Response(JSON.stringify({ detail: `err-${status}` }), {
+                                status,
+                                headers: { 'Content-Type': 'application/json' },
+                            });
+                        },
+                        onUpdate: (snap) => updates.push(snap),
+                    });
+                    d.start();
+                    const deadline = performance.now() + 2000;
+                    while (updates.length === 0 && performance.now() < deadline) {
+                        await new Promise((r) => setTimeout(r, 15));
+                    }
+                    await new Promise((r) => setTimeout(r, 60));
+                    fatalResults[status] = {
+                        calls,
+                        state: updates[0]?.state,
+                        httpStatus: updates[0]?.httpStatus,
+                        error: updates[0]?.error,
+                        stopped: d.getState().stopped,
+                    };
+                    await d.stop();
+                }
+
+                // 2. Local pre-flight upload limit guard prevents sending > maxUploadBytes
+                const guardBuf = new PcmRingBuffer(22050, 5.0);
+                guardBuf.push(new Float32Array(22050));
+                let guardCalls = 0;
+                const guardUpdates = [];
+                const guardDisp = createAnalysisDispatcher({
+                    sampleRate: 22050,
+                    buffer: guardBuf,
+                    dispatchIntervalMs: 10,
+                    maxUploadBytes: 128,
+                    fetchImpl: async () => {
+                        guardCalls += 1;
+                        return new Response('{}', { status: 200 });
+                    },
+                    onUpdate: (snap) => guardUpdates.push(snap),
+                });
+                guardDisp.start();
+                while (guardUpdates.length === 0) {
+                    await new Promise((r) => setTimeout(r, 15));
+                }
+                const guardSummary = {
+                    calls: guardCalls,
+                    state: guardUpdates[0].state,
+                    httpStatus: guardUpdates[0].httpStatus,
+                    stopped: guardDisp.getState().stopped,
+                };
+                await guardDisp.stop();
+
+                // 3. Transient 503 + network TypeError -> exponential backoff -> recovery with reset=true
+                const recBuf = new PcmRingBuffer(22050, 5.0);
+                recBuf.push(new Float32Array(22050 * 2));
+                const seenRequests = [];
+                const recUpdates = [];
+                const recDisp = createAnalysisDispatcher({
+                    sampleRate: 22050,
+                    buffer: recBuf,
+                    dispatchIntervalMs: 15,
+                    backoffBaseMs: 35,
+                    backoffMaxMs: 120,
+                    fetchImpl: async (url, init) => {
+                        const parsed = new URL(url);
+                        const idx = seenRequests.length;
+                        seenRequests.push({
+                            method: init.method,
+                            reset: parsed.searchParams.get('reset'),
+                            sessionId: parsed.searchParams.get('session_id'),
+                        });
+
+                        if (init.method === 'DELETE') {
+                            return new Response(JSON.stringify({ status: 'cleared' }), { status: 200 });
+                        }
+                        if (idx === 0) {
+                            // Simulate new PCM arriving while the first request is in-flight.
+                            recBuf.push(new Float32Array(22050));
+                            return new Response(JSON.stringify({
+                                status: 'ok',
+                                bpm: 126.0,
+                                key: 'C Major',
+                                confidence: 0.85,
+                                key_confidence: 0.8,
+                                bpm_confidence: 0.9,
+                                duration: 2.0,
+                                sample_rate: 22050,
+                                session_id: parsed.searchParams.get('session_id'),
+                            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+                        }
+                        if (idx === 1) {
+                            return new Response(JSON.stringify({ detail: 'busy' }), { status: 503 });
+                        }
+                        if (idx === 2) {
+                            throw new TypeError('Failed to fetch');
+                        }
+                        return new Response(JSON.stringify({
+                            status: 'ok',
+                            bpm: 128.0,
+                            key: 'A Minor',
+                            confidence: 0.91,
+                            key_confidence: 0.9,
+                            bpm_confidence: 0.92,
+                            duration: 3.0,
+                            sample_rate: 22050,
+                            session_id: parsed.searchParams.get('session_id'),
+                        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+                    },
+                    onUpdate: (snap) => recUpdates.push(snap),
+                });
+                recDisp.start();
+
+                const recDeadline = performance.now() + 4000;
+                while (performance.now() < recDeadline) {
+                    const last = recUpdates[recUpdates.length - 1];
+                    if (recUpdates.length >= 4 && last?.state === 'ok' && last?.bpm === 128.0) {
+                        break;
+                    }
+                    await new Promise((r) => setTimeout(r, 15));
+                }
+                await recDisp.stop();
+
+                return {
+                    fatalResults,
+                    guardSummary,
+                    seenRequests,
+                    recUpdates,
+                    retryAfter2s: parseRetryAfterMs('2'),
+                    backoffWithRetryAfter: computeBackoffMs(1, {
+                        baseMs: 1000,
+                        maxMs: 15000,
+                        retryAfterMs: 3000,
+                    }),
+                };
+            }"""
+        )
+
+        for status_code in ("400", "403", "413"):
+            item = dispatcher_res["fatalResults"][status_code]
+            assert item["calls"] == 1
+            assert item["state"] == "error"
+            assert item["httpStatus"] == int(status_code)
+            assert item["stopped"] is True
+            assert status_code in item["error"]
+
+        assert dispatcher_res["guardSummary"]["calls"] == 0
+        assert dispatcher_res["guardSummary"]["state"] == "error"
+        assert dispatcher_res["guardSummary"]["httpStatus"] == 413
+        assert dispatcher_res["guardSummary"]["stopped"] is True
+
+        assert dispatcher_res["retryAfter2s"] == 2000
+        assert dispatcher_res["backoffWithRetryAfter"] == 3000
+
+        seen = dispatcher_res["seenRequests"]
+        post_reqs = [r for r in seen if r["method"] == "POST"]
+        delete_reqs = [r for r in seen if r["method"] == "DELETE"]
+        assert len(post_reqs) >= 4
+        assert post_reqs[0]["reset"] == "true"
+        assert post_reqs[1]["reset"] == "false"
+        assert post_reqs[3]["reset"] == "true"
+        assert len(delete_reqs) == 1
+
+        rec_updates = dispatcher_res["recUpdates"]
+        assert rec_updates[0]["state"] == "ok"
+        assert rec_updates[1]["state"] == "reconnecting"
+        assert rec_updates[1]["retryCount"] == 1
+        assert rec_updates[1]["nextRetryMs"] == 35
+        assert rec_updates[1]["bpm"] == 126.0
+        assert rec_updates[1]["key"] == "C Major"
+        assert rec_updates[2]["state"] == "reconnecting"
+        assert rec_updates[2]["retryCount"] == 2
+        assert rec_updates[2]["nextRetryMs"] == 70
+        assert rec_updates[3]["state"] == "ok"
+        assert rec_updates[3]["retryCount"] == 0
+        assert rec_updates[3]["bpm"] == 128.0
+        assert rec_updates[3]["key"] == "A Minor"
+
+        # 4. Verify popup live analysis rendering across all states and clean STOP_CAPTURE reset
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'buffering',
+                        bpm: null,
+                        key: 'A Minor',
+                        confidence: 0.72,
+                        duration: 1.5,
+                        sampleRate: 22050,
+                        bufferedSec: 1.5
+                    }
+                });
+            }"""
+        )
+        page.locator('#analysis-badge[data-analysis-state="buffering"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#analysis-label").text_content() == "Puffert…"
+        assert page.locator("#analysis-bpm").text_content() == "SYNC…"
+        assert page.locator("#analysis-key").text_content() == "A Minor"
+
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'ok',
+                        bpm: 128.4,
+                        key: 'A Minor',
+                        confidence: 0.91,
+                        duration: 5.0,
+                        sampleRate: 22050,
+                        bufferedSec: 5.0
+                    }
+                });
+            }"""
+        )
+        page.locator('#analysis-badge[data-analysis-state="ok"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#analysis-label").text_content() == "Aktiv"
+        assert page.locator("#analysis-bpm").text_content() == "128.4 BPM"
+        assert page.locator("#analysis-key").text_content() == "A Minor"
+        assert page.locator("#analysis-confidence").text_content() == "91 %"
+        assert page.locator("#analysis-window").text_content() == "5.0 s @ 22.05 kHz"
+        assert not page.locator("#analysis-hint").is_visible()
+
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'silent',
+                        bpm: null,
+                        key: null,
+                        confidence: 0.0,
+                        duration: 5.0,
+                        sampleRate: 22050
+                    }
+                });
+            }"""
+        )
+        page.locator('#analysis-badge[data-analysis-state="silent"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#analysis-hint").is_visible()
+        assert "Kein Audiosignal" in (page.locator("#analysis-hint").text_content() or "")
+
+        page.evaluate(
+            """async () => {
+                await chrome.storage.local.set({
+                    analysisState: {
+                        state: 'error',
+                        bpm: null,
+                        key: null,
+                        confidence: null,
+                        error: 'Zugriff vom Backend blockiert (HTTP 403).'
+                    }
+                });
+            }"""
+        )
+        page.locator('#analysis-badge[data-analysis-state="error"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#analysis-hint").is_visible()
+        assert "HTTP 403" in (page.locator("#analysis-hint").text_content() or "")
+
+        stop_res = page.evaluate(
+            "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
+        )
+        assert stop_res["state"] == "idle"
+        page.locator('#analysis-badge[data-analysis-state="idle"]').wait_for(
+            state="visible", timeout=10000
+        )
+        assert page.locator("#analysis-label").text_content() == "Bereit"
+        assert page.locator("#analysis-bpm").text_content() == "—"
+        assert page.locator("#analysis-key").text_content() == "—"
+        assert not page.locator("#analysis-hint").is_visible()
 
         assert page_errors == [], f"Unexpected extension page errors: {page_errors}"

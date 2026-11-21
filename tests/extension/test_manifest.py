@@ -9,6 +9,7 @@ import struct
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.synth import generate_chord, to_wav_bytes
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXTENSION_DIR = REPO_ROOT / "extension"
@@ -20,6 +21,9 @@ POPUP_JS_PATH = EXTENSION_DIR / "popup.js"
 OFFSCREEN_HTML_PATH = EXTENSION_DIR / "offscreen.html"
 OFFSCREEN_JS_PATH = EXTENSION_DIR / "offscreen.js"
 AUDIO_GRAPH_JS_PATH = EXTENSION_DIR / "offscreen" / "audio_graph.js"
+PCM_WORKLET_JS_PATH = EXTENSION_DIR / "offscreen" / "pcm_worklet.js"
+PCM_BUFFER_JS_PATH = EXTENSION_DIR / "offscreen" / "pcm_buffer.js"
+DISPATCHER_JS_PATH = EXTENSION_DIR / "offscreen" / "analysis_dispatcher.js"
 
 
 class _PopupHtmlInspector(HTMLParser):
@@ -172,7 +176,7 @@ def test_offscreen_html_csp_and_asset_hygiene() -> None:
 def test_extension_js_static_security_and_imports() -> None:
     """Verify extension JS avoids XSS sinks, resolves ES imports, and uses MV3 onMessage properly."""
     js_files = sorted(EXTENSION_DIR.rglob("*.js"))
-    assert len(js_files) >= 5
+    assert len(js_files) >= 8
 
     forbidden_patterns = (
         r"\.innerHTML\b",
@@ -265,3 +269,100 @@ def test_backend_health_contract_matches_extension_config() -> None:
         "status": "ok",
         "service": expected_service,
     }
+
+
+def test_sampling_buffer_and_dispatcher_security_contracts() -> None:
+    """Verify AudioWorklet PCM tap, randomUUID session handling, and error guards."""
+    for path in (PCM_WORKLET_JS_PATH, PCM_BUFFER_JS_PATH, DISPATCHER_JS_PATH):
+        assert path.is_file(), f"Missing extension audio module: {path.name}"
+
+    graph_src = AUDIO_GRAPH_JS_PATH.read_text(encoding="utf-8")
+    assert "AudioWorkletNode" in graph_src
+    assert "audioWorklet.addModule" in graph_src
+    assert "createScriptProcessor" not in graph_src
+
+    worklet_src = PCM_WORKLET_JS_PATH.read_text(encoding="utf-8")
+    assert "registerProcessor" in worklet_src
+    assert "AudioWorkletProcessor" in worklet_src
+
+    dispatcher_src = DISPATCHER_JS_PATH.read_text(encoding="utf-8")
+    assert "crypto.randomUUID" in dispatcher_src
+    assert "AbortController" in dispatcher_src
+    for status_code in ("400", "403", "413", "503"):
+        assert status_code in dispatcher_src, (
+            f"Dispatcher must explicitly handle HTTP {status_code}."
+        )
+
+    for js_path in sorted(EXTENSION_DIR.rglob("*.js")):
+        src = js_path.read_text(encoding="utf-8")
+        assert not re.search(
+            r"chrome\.storage\.local\.set\([\s\S]{0,250}\bsessionId\b", src
+        ), f"sessionId must stay ephemeral in memory and not be persisted ({js_path.name})."
+
+
+def test_backend_analyze_and_session_contracts_match_extension_config() -> None:
+    """Verify FastAPI /api/analyze and /api/sessions/{id} match extension config and CORS rules."""
+    config_src = CONFIG_JS_PATH.read_text(encoding="utf-8")
+    base_url = _extract_js_const(config_src, "BACKEND_BASE_URL")
+    analyze_endpoint = _extract_js_const(config_src, "ANALYZE_ENDPOINT").replace(
+        "${BACKEND_BASE_URL}", base_url
+    )
+    sessions_endpoint = _extract_js_const(config_src, "SESSIONS_ENDPOINT").replace(
+        "${BACKEND_BASE_URL}", base_url
+    )
+
+    assert analyze_endpoint == "http://localhost:8000/api/analyze"
+    assert sessions_endpoint == "http://localhost:8000/api/sessions"
+
+    analyze_path = analyze_endpoint.removeprefix(base_url)
+    sessions_path = sessions_endpoint.removeprefix(base_url)
+
+    client = TestClient(app)
+    ext_origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    session_id = "123e4567-e89b-42d3-a456-426614174000"
+
+    preflight = client.options(
+        analyze_path,
+        headers={
+            "Origin": ext_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == ext_origin
+    assert "POST" in (preflight.headers.get("access-control-allow-methods") or "")
+    assert "DELETE" in (preflight.headers.get("access-control-allow-methods") or "")
+
+    chord = generate_chord([220.0, 261.63, 329.63], duration_sec=1.0, sample_rate=22050)
+    wav_bytes = to_wav_bytes(chord, sample_rate=22050, num_channels=1)
+
+    analyze_resp = client.post(
+        analyze_path,
+        params={"session_id": session_id, "reset": "true"},
+        content=wav_bytes,
+        headers={"Origin": ext_origin, "Content-Type": "audio/wav"},
+    )
+    assert analyze_resp.status_code == 200
+    assert analyze_resp.headers.get("access-control-allow-origin") == ext_origin
+    assert analyze_resp.headers.get("x-content-type-options") == "nosniff"
+    assert analyze_resp.headers.get("cache-control") == "no-store"
+
+    body = analyze_resp.json()
+    assert body["status"] == "buffering"
+    assert body["key"] == "A Minor"
+    assert body["sample_rate"] == 22050
+    assert body["session_id"] == session_id
+
+    del_resp = client.delete(
+        f"{sessions_path}/{session_id}",
+        headers={"Origin": ext_origin},
+    )
+    assert del_resp.status_code == 200
+    assert del_resp.json() == {"status": "cleared", "session_id": session_id}
+
+    del_again = client.delete(
+        f"{sessions_path}/{session_id}",
+        headers={"Origin": ext_origin},
+    )
+    assert del_again.status_code == 404
