@@ -15,6 +15,8 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
 
 1. **Nächste Etappe identifizieren:**
    - Lies `docs/PROJECT_PLAN.md` und suche den ersten unerledigten Punkt (`- [ ]`).
+   - Prüfe kurz `docs/BACKLOG.md`, ob ausgearbeitete Ideen mit passendem `Bezug:` auf diese Etappe vorgemerkt sind, und frage den Nutzer vor Erstellung des Plan-Artifacts, ob davon etwas aufgenommen werden soll.
+   - Bei Extension-, UI- oder Security-Etappen zusätzlich `docs/STYLEGUIDE.md` und `docs/SECURITY.md` vorab prüfen.
    - Prüfe installierte Python- und Paket-Versionen bei Bedarf über `python3 scripts/doctor.py --versions` (keine Ad-hoc-`python3 -c`-Befehle) und kläre, ob neue Python- oder Browser-Abhängigkeiten nötig sind.
 
 2. **Didaktik vorab (Pflicht laut AGENTS.md):**
@@ -38,10 +40,11 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
    - Erstelle bzw. aktualisiere das Konzept-Dokument in `docs/concepts/0X_*.md` mit einheitlicher Struktur:
      1. Theoretische & mathematische Grundlagen (inklusive Mermaid-Diagramm)
      2. Dedizierter Abschnitt `Programmtechnische Code-Analyse (Code Deep Dive)`
-   - Aktualisiere `README.md` (Abhängigkeiten, Endpunkte, Konzept-Link) und `scripts/doctor.py` (`REQUIRED_PACKAGES`).
+   - Aktualisiere `README.md` (Abhängigkeiten, Endpunkte, Konzept-Link), `scripts/doctor.py` (`REQUIRED_PACKAGES`) sowie – bei betroffenen Punkten – `docs/SECURITY.md`, `docs/STYLEGUIDE.md` und ggf. umgesetzte Einträge in `docs/BACKLOG.md`.
    - Hake die Etappe in `docs/PROJECT_PLAN.md` ab (`[x]`).
 
 6. **Code-Walkthrough & Commit-Gate:**
    - Erkläre den geschriebenen Code programmtechnisch (Zeilen, Datenfluss, genutzte Sprach-/Bibliotheksfeatures) und stelle einen kurzen Verständnis-Check zu **Architektur, Datenfluss oder Code-Verhalten** (keine abstrakten Mathe-Abfragen).
    - Bei Etappen mit manuell testbaren Browser-/UI- oder Live-Audio-Änderungen (oder auf Nachfrage): lege zusätzlich einen pro Testfall kommentierbaren Prüfplan als `test_plan.md`-Artifact (`RequestFeedback=true`) an.
+   - Führen Hinweise aus einem `test_plan.md`-Review zu Code- oder UI-Korrekturen, werden betroffene Doku/Prüfplan angepasst und `pytest -v` sowie `python3 scripts/doctor.py` erneut vollständig grün vorgelegt.
    - Erst nach explizitem Nutzer-Go committen und pushen — frage am Ende klar nach **Commit & Push** zusammen (oder liefere fertige atomare `git add`/`git commit`/`git push`-Befehle, falls `.git` in der Sandbox schreibgeschützt ist).
