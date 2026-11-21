@@ -39,7 +39,7 @@ Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Back
 
 - [x] **Etappe 2.1 – Minimale Manifest-V3-Berechtigungen:** `host_permissions` strikt auf `http://localhost:8000/*` beschränken (kein `<all_urls>`), nur benötigte Permissions (`tabCapture`, `offscreen`, `storage`) ([manifest.json](extension/manifest.json), [test_manifest.py](tests/extension/test_manifest.py)).
 - [x] **Etappe 2.3 – Sichere Session-IDs & Fehlerbehandlung:** Kryptografisch zufällige `session_id` via `crypto.randomUUID()` im Arbeitsspeicher des Offscreen Documents (keine Persistenz in `chrome.storage.local`); sauberes Handling von HTTP `400`, `403`, `413`, `503` und lokalem Upload-Limit-Guard im Dispatcher ([analysis_dispatcher.js](extension/offscreen/analysis_dispatcher.js), [test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)).
-- [ ] **Etappe 2.4 – XSS-sicheres Popup UI:** Ausschließlich `textContent` / strukturierte DOM-APIs statt `innerHTML` verwenden; keine Inline-Scripts (strikte MV3-CSP).
+- [x] **Etappe 2.4 – XSS-sicheres Popup UI & Port-Guard:** Ausschließlich `textContent`, `dataset.*`, `setAttribute(...)` und `document.createElement(...)` statt `innerHTML`; lokale OFL-WOFF2-Fonts unter `extension/fonts/` ohne externe URLs (strikte MV3-CSP) sowie `port.sender?.id === chrome.runtime.id`-Prüfung am VU-Meter-Connect-Port ([popup.html](extension/popup.html), [popup.css](extension/popup.css), [popup.js](extension/popup.js), [offscreen.js](extension/offscreen.js), [test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)).
 
 ---
 

@@ -113,11 +113,11 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
   - Statische/Vertrags-Checks ([test_manifest.py](tests/extension/test_manifest.py)) & Chromium-E2E-Tests ([test_e2e.py](tests/extension/test_e2e.py)).
   - Konzept-Dokument: [08_audio_worklet_ring_buffer_dispatcher.md](docs/concepts/08_audio_worklet_ring_buffer_dispatcher.md).
 
-- [ ] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 45 Min.)*
-  - Umsetzung des **Cyberpunk / Dark Studio Telemetry**-Layouts gemäß [STYLEGUIDE.md](docs/STYLEGUIDE.md) (`380 × max 580 px`, lokal gebündelte WOFF2-Fonts `Space Grotesk` + `JetBrains Mono`).
-  - Kompakter Header mit Backend-Status-Pill (`● ONLINE · 4ms`) & einklappbarem Diagnose-Drawer; Track-Hero-Karte mit BPM + Beat-Puls, Key inkl. Camelot-Code & Konfidenz-Balken (Security: XSS-sicheres Rendering via `textContent`).
-  - Capture-Karte mit segmentiertem Live-RMS Studio-VU-Meter (über `chrome.runtime.connect`-Port zu `measureRms()`, nur bei offenem Popup), `[ REC TAB AUDIO ]` / `[ STOP CAPTURE ]` sowie Harmonic-Match-Vorschau (Camelot-Nachbarn & `±3 %` BPM) als Brücke zu Phase 4.
-  - Persistenter Status via `chrome.storage.local`.
+- [x] **Etappe 2.4: Popup UI, Live-Anzeige & State Management** *(ca. 45 Min.)*
+  - Umsetzung des **Cyberpunk / Dark Studio Telemetry**-Layouts gemäß [STYLEGUIDE.md](docs/STYLEGUIDE.md) (`380 × max 580 px`, lokal gebündelte OFL-WOFF2-Fonts `Space Grotesk` + `JetBrains Mono` in `extension/fonts/` samt `tabular-nums`).
+  - Kompakter Header mit klickbarer Backend-Status-Pill (`● ONLINE · 4ms`) & automatisch/manuell schaltbarem Diagnose-Drawer; Track-Hero-Karte mit BPM + `--beat-duration`-Puls (`prefers-reduced-motion`-konform), Key inkl. Camelot-Code ([camelot.js](extension/shared/camelot.js)) & Konfidenz-Balken samt Tooltip ([popup.html](extension/popup.html), [popup.css](extension/popup.css), [popup.js](extension/popup.js)).
+  - Capture-Karte mit 24-Segment-LED-Studio-VU-Meter ([vu_meter.js](extension/shared/vu_meter.js)) über `chrome.runtime.connect`-Port (`chromaflow:vu-meter` in [offscreen.js](extension/offscreen.js), 0 % Extra-CPU im Hintergrund), `[ REC TAB AUDIO ]` / `[ STOP CAPTURE ]` sowie Harmonic-Match-Vorschau (Camelot-Nachbarn & `±3 %` BPM) als Brücke zu Phase 4.
+  - Persistenter Status via `chrome.storage.local`, XSS-freie DOM-Tests & Playwright-E2E-Verifikation ([test_manifest.py](tests/extension/test_manifest.py), [test_e2e.py](tests/extension/test_e2e.py)) sowie Konzept-Dokument [09_popup_ui_state_and_vu_telemetry.md](docs/concepts/09_popup_ui_state_and_vu_telemetry.md).
 
 ---
 
@@ -148,3 +148,11 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
   - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
   - Finales Security-Hardening & Audit-Gate ([SECURITY.md](docs/SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
   - Finaler Testlauf aller Testsuiten.
+
+---
+
+## Someday / Maybe (Ideen-Backlog)
+
+Diese Liste sammelt optionale UX- und Feature-Ideen außerhalb der aktuellen Phasen-Etappen für spätere Ausbaustufen:
+
+- **Lesbarer Tab-Titel statt anonymer `TAB #<id>` (Bezug: Phase 4 / Etappe 4.1):** Aktuell liefert `chrome.tabs.query` aus Least-Privilege-Gründen ohne `"activeTab"`/`"tabs"` nur die interne numerische `tab.id`. Idee: Optional `"activeTab"` (kein `"tabs"`) ergänzen, beim Capture-Start `tab.title` einmalig auslesen, auf eine feste Maximallänge kürzen (z. B. `24 Zeichen + …` in der Telemetriezeile bzw. Ellipsis im Track-Hero-Subtitel, Fallback `AKTIVER TAB`), bei `[ STOP CAPTURE ]` sofort wieder löschen und in [SECURITY.md](docs/SECURITY.md) + [test_manifest.py](tests/extension/test_manifest.py) explizit dokumentieren/absichern.

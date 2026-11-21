@@ -127,7 +127,7 @@ Manifest V3 verbietet externe CDN-Stylesheets und Remote-Fonts. Alle Webfonts li
   - Genre-Badge bleibt bis Phase 4 dezent gedimmt (`GENRE · PHASE 4`).
 
 ### C. Capture & Live-RMS Studio-VU-Meter
-- **Segmentierter LED-VU-Meter:** 20–24 vertikale Balken-Segmente mit Studio-Farbverlauf (Basis `--neon-cyan` → Mid `--neon-magenta` ab `-12 dB` → Peak `--cyber-yellow`), gespeist über einen leichtgewichtigen `chrome.runtime.connect`-Port von `measureRms()` in [audio_graph.js](extension/offscreen/audio_graph.js) — **nur solange das Popup geöffnet ist** (0 % Extra-CPU im Hintergrund).
+- **Segmentierter LED-VU-Meter:** 20–24 vertikale Balken-Segmente mit Studio-RMS-Kalibrierung (`-54` bis `-6 dBFS`, `2 dB/Segment`: Basis `--neon-cyan` `-54..-28 dB` → Mid `--neon-magenta` ab `-26 dB` → Peak `--cyber-yellow` ab `-14 dB` Streaming-Loudness), gespeist über einen leichtgewichtigen `chrome.runtime.connect`-Port von `measureRms()` in [audio_graph.js](extension/offscreen/audio_graph.js) — **nur solange das Popup geöffnet ist** (0 % Extra-CPU im Hintergrund).
 - **Capture- & Analyse-Zustände:**
 
 | Zustand | Badge & Farbe | VU-Meter & Telemetrie | Button |
