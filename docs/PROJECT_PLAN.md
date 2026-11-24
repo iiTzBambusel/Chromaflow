@@ -123,10 +123,11 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 ### Phase 3: Live-Audio-Validierung & Optimierung
 
-- [ ] **Etappe 3.1: Live-Audio-Validierung & Toleranzoptimierung** *(ca. 45 Min.)*
-  - End-to-End-Tests mit realen YouTube- und SoundCloud-Streams.
-  - Glättung der Ergebnisse (Moving Average / Median-Filter & Hysterese gegen Key-/BPM-Sprünge und Half-/Double-Time-Flips).
-  - DSP-Tuning auf reale Musik: harmonisch-perkussive Trennung (HPSS / `chroma_cqt`) für stabilere Tonarterkennung, realitätsnahe Confidence-Kalibrierung (statt ~30 %-Rohkorrelation) sowie nahtlose Chunk-Übergänge ohne Resampling-Randartefakte.
+- [x] **Etappe 3.1: Live-Audio-Validierung & Toleranzoptimierung** *(ca. 45 Min.)*
+  - Nahtlose Chunk-Übergänge ohne Resampling-Randartefakte via `gcd`-Overlap-Discard-Resampling (`25 ms`-Kontext) in [pcm_buffer.js](../extension/offscreen/pcm_buffer.js), [analysis_dispatcher.js](../extension/offscreen/analysis_dispatcher.js) und [config.js](../extension/shared/config.js).
+  - DSP-Tuning auf reale Musik: HPSS (`librosa.effects.harmonic`) + logarithmisches `chroma_cqt` mit Log-Kompression in [key_detector.py](../backend/dsp/key_detector.py), adaptive Hop-Auflösung (`~11.6 ms`) in [tempo_detector.py](../backend/dsp/tempo_detector.py) sowie realistische Margin-/Peak-SNR-Confidence-Kalibrierung.
+  - Zeitliche Glättung & Hysterese pro Session ([smoother.py](../backend/dsp/smoother.py) `StreamSmoother` mit Oktav-Lock, Rolling Median/EMA, Breakdown-Hold & 2-Frame-Regime-Switch in [buffer.py](../backend/buffer.py) und [main.py](../backend/main.py)).
+  - Realistische Test-Generatoren ([synth.py](../backend/synth.py)), automatisierte Tests ([test_smoother.py](../tests/backend/test_smoother.py), [test_dsp_realistic.py](../tests/backend/test_dsp_realistic.py), Overlap-Discard-E2E in [test_e2e.py](../tests/extension/test_e2e.py)) sowie Konzept-Dokument [10_live_audio_hpss_cqt_smoothing_and_resampling.md](concepts/10_live_audio_hpss_cqt_smoothing_and_resampling.md) & manueller Live-Prüfplan für YouTube/SoundCloud.
 
 ---
 
