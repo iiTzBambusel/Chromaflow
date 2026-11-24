@@ -1,6 +1,7 @@
-"""Musical key detection using STFT chromagrams and tonal key profiles."""
+"""Musical key detection using HPSS, Constant-Q / STFT chromagrams, and tonal key profiles."""
 
 from dataclasses import dataclass
+import math
 from typing import Literal
 import librosa
 import numpy as np
@@ -19,9 +20,11 @@ class KeyResult:
     mode: str
     confidence: float
     chroma: tuple[float, ...]
+    scores: tuple[float, ...] = ()
 
 
 ProfileName = Literal["temperley", "krumhansl"]
+ChromaMethod = Literal["cqt", "stft"]
 
 PITCH_CLASSES: tuple[str, ...] = (
     "C",
@@ -59,6 +62,16 @@ KRUMHANSL_MINOR = np.array(
 )
 
 MIN_RMS_THRESHOLD = 1e-6
+CQT_FMIN_HZ = float(librosa.note_to_hz("C2"))
+CQT_N_OCTAVES = 6
+CQT_BINS_PER_OCTAVE = 36
+CQT_MIN_SAMPLES = 33075
+CQT_MIN_DURATION_SEC = 1.6
+HPSS_MIN_DURATION_SEC = 0.75
+HPSS_MARGIN = 2.0
+HPSS_MIN_ENERGY_RATIO = 0.05
+CHROMA_LOG_GAMMA = 5.0
+CHROMA_CONTRAST_SCALE = 0.08
 
 
 def _center_and_l2_normalize(vector: np.ndarray) -> np.ndarray:
@@ -92,6 +105,10 @@ _PROFILE_MATRICES: dict[str, tuple[np.ndarray, tuple[tuple[str, str], ...]]] = {
     "krumhansl": _build_profile_matrix(KRUMHANSL_MAJOR, KRUMHANSL_MINOR),
 }
 
+KEY_LABELS: tuple[str, ...] = tuple(
+    f"{tonic} {mode}" for tonic, mode in _PROFILE_MATRICES["temperley"][1]
+)
+
 
 def _validate_audio_input(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     """Validates 1D mono Float32 samples and ensures non-silent audio."""
@@ -115,50 +132,150 @@ def _validate_audio_input(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     return samples_f32
 
 
+def _resolve_cqt_hop_length(sample_rate: int, num_samples: int) -> int:
+    """Selects a CQT hop length compatible with the octave downsampling pyramid."""
+    pyramid_step = 2 ** (CQT_N_OCTAVES - 1)  # 32 samples for 6 octaves
+    if sample_rate <= 24000:
+        base_hop = 512
+    elif sample_rate <= 48000:
+        base_hop = 1024
+    else:
+        base_hop = 2048
+
+    max_hop = max(pyramid_step, (num_samples // 8 // pyramid_step) * pyramid_step)
+    return min(base_hop, max_hop)
+
+
+def _extract_harmonic_signal(samples_f32: np.ndarray, sample_rate: int) -> np.ndarray:
+    """Separates harmonic content from percussive drums when enough context is available."""
+    duration_sec = samples_f32.size / float(sample_rate)
+    if duration_sec < HPSS_MIN_DURATION_SEC:
+        return samples_f32
+
+    harmonic = librosa.effects.harmonic(samples_f32, margin=HPSS_MARGIN).astype(
+        np.float32, copy=False
+    )
+    orig_rms = float(np.sqrt(np.mean(samples_f32 * samples_f32)))
+    harm_rms = float(np.sqrt(np.mean(harmonic * harmonic)))
+    if harm_rms < max(MIN_RMS_THRESHOLD, HPSS_MIN_ENERGY_RATIO * orig_rms):
+        return samples_f32
+    return harmonic
+
+
+def _calibrate_key_confidence(
+    correlations: np.ndarray,
+    mean_chroma: np.ndarray,
+) -> float:
+    """Maps raw profile correlations, runner-up margin, and tonal contrast to [0.0, 1.0]."""
+    sorted_corrs = np.sort(correlations)[::-1]
+    best = float(sorted_corrs[0])
+    second = float(sorted_corrs[1]) if sorted_corrs.size > 1 else 0.0
+
+    if best <= 0.0:
+        return 0.0
+
+    mean_energy = float(np.mean(mean_chroma))
+    chroma_cv = float(np.std(mean_chroma)) / max(1e-8, mean_energy)
+    contrast_factor = (chroma_cv * chroma_cv) / (
+        chroma_cv * chroma_cv + CHROMA_CONTRAST_SCALE * CHROMA_CONTRAST_SCALE
+    )
+
+    if best <= 0.10:
+        return round(best * 0.5 * contrast_factor, 4)
+
+    fit_score = 1.0 - math.exp(-(best - 0.10) / 0.32)
+    margin = max(0.0, best - second)
+    margin_factor = 0.72 + 0.28 * (1.0 - math.exp(-margin / 0.12))
+    return round(max(0.0, min(1.0, fit_score * margin_factor * contrast_factor)), 4)
+
+
 def detect_key(
     samples: np.ndarray,
     sample_rate: int = 44100,
     n_fft: int = 8192,
     hop_length: int = 2048,
     profile: ProfileName = "temperley",
+    method: ChromaMethod = "cqt",
+    use_hpss: bool = True,
 ) -> KeyResult:
     """Detects the musical key (tonic, mode, and confidence) of a 1D mono audio signal.
 
-    Uses STFT-based chroma extraction (with flat octave weighting) and vectorized
+    Uses optional harmonic-percussive source separation (HPSS), logarithmic Constant-Q
+    chromagram extraction (with STFT fallback for ultra-short clips), and vectorized
     centered cosine similarity (Pearson correlation) against all 24 rotated key profiles.
 
     Args:
         samples: 1D mono Float32 NumPy array of audio samples.
         sample_rate: Sampling rate in Hz.
-        n_fft: FFT window size for STFT chromagram extraction.
-        hop_length: Number of samples between successive STFT frames.
+        n_fft: FFT window size for STFT fallback chromagram extraction.
+        hop_length: Number of samples between successive STFT fallback frames.
         profile: Tonal key profile set ('temperley' or 'krumhansl').
+        method: Chromagram extraction backend ('cqt' or 'stft').
+        use_hpss: Whether to suppress percussive transients via HPSS on >= 0.75s clips.
 
     Returns:
         KeyResult with detected key string (e.g. 'C Major', 'A Minor'), tonic,
-        mode, confidence in [0.0, 1.0], and normalized 12-bin chroma distribution.
+        mode, calibrated confidence in [0.0, 1.0], normalized 12-bin chroma distribution,
+        and raw 24-key correlation scores.
 
     Raises:
-        KeyDetectionError: If input is invalid, silent, profile is unknown, or chroma is degenerate.
+        KeyDetectionError: If input is invalid, silent, profile/method is unknown,
+            or chroma is degenerate.
     """
     if profile not in _PROFILE_MATRICES:
-        raise KeyDetectionError(f"Unsupported key profile '{profile}'. Use 'temperley' or 'krumhansl'.")
+        raise KeyDetectionError(
+            f"Unsupported key profile '{profile}'. Use 'temperley' or 'krumhansl'."
+        )
+    if method not in ("cqt", "stft"):
+        raise KeyDetectionError(
+            f"Unsupported chroma method '{method}'. Use 'cqt' or 'stft'."
+        )
 
     samples_f32 = _validate_audio_input(samples, sample_rate)
-
-    effective_n_fft = min(n_fft, samples_f32.size)
-    effective_hop = max(1, min(hop_length, effective_n_fft // 4))
-
-    # octwidth=None disables Librosa's high-octave bell bias so lower chord roots keep full weight
-    chromagram = librosa.feature.chroma_stft(
-        y=samples_f32,
-        sr=sample_rate,
-        n_fft=effective_n_fft,
-        hop_length=effective_hop,
-        octwidth=None,
+    analysis_samples = (
+        _extract_harmonic_signal(samples_f32, sample_rate)
+        if use_hpss
+        else samples_f32
     )
 
-    mean_chroma = np.mean(chromagram, axis=1).astype(np.float32)
+    duration_sec = analysis_samples.size / float(sample_rate)
+    if (
+        method == "cqt"
+        and analysis_samples.size >= CQT_MIN_SAMPLES
+        and duration_sec >= CQT_MIN_DURATION_SEC
+        and sample_rate >= 16000
+    ):
+        cqt_hop = _resolve_cqt_hop_length(sample_rate, analysis_samples.size)
+        chromagram = librosa.feature.chroma_cqt(
+            y=analysis_samples,
+            sr=sample_rate,
+            hop_length=cqt_hop,
+            fmin=CQT_FMIN_HZ,
+            n_octaves=CQT_N_OCTAVES,
+            bins_per_octave=CQT_BINS_PER_OCTAVE,
+            norm=None,
+        )
+        peak_chroma = float(np.max(chromagram))
+        if peak_chroma <= 0.0:
+            raise KeyDetectionError("Computed chromagram contains no spectral energy.")
+        compressed = np.log1p(CHROMA_LOG_GAMMA * (chromagram / peak_chroma))
+        mean_chroma = np.mean(compressed, axis=1).astype(np.float32)
+        raw_mean_chroma = np.mean(chromagram, axis=1).astype(np.float32)
+    else:
+        effective_n_fft = min(n_fft, analysis_samples.size)
+        effective_hop = max(1, min(hop_length, effective_n_fft // 4))
+
+        # octwidth=None disables Librosa's high-octave bell bias so lower chord roots keep full weight
+        chromagram = librosa.feature.chroma_stft(
+            y=analysis_samples,
+            sr=sample_rate,
+            n_fft=effective_n_fft,
+            hop_length=effective_hop,
+            octwidth=None,
+        )
+        mean_chroma = np.mean(chromagram, axis=1).astype(np.float32)
+        raw_mean_chroma = mean_chroma
+
     chroma_sum = float(np.sum(mean_chroma))
     if chroma_sum <= 0.0:
         raise KeyDetectionError("Computed chromagram contains no spectral energy.")
@@ -169,11 +286,11 @@ def detect_key(
     # Single matrix-vector product computes Pearson correlation for all 24 keys
     correlations = profile_matrix @ normalized_chroma_vec
     best_index = int(np.argmax(correlations))
-    best_score = float(correlations[best_index])
 
     tonic, mode = labels[best_index]
-    confidence = round(max(0.0, min(1.0, best_score)), 4)
+    confidence = _calibrate_key_confidence(correlations, raw_mean_chroma)
     chroma_distribution = tuple(round(float(val / chroma_sum), 4) for val in mean_chroma)
+    scores = tuple(round(float(val), 4) for val in correlations)
 
     return KeyResult(
         key=f"{tonic} {mode}",
@@ -181,4 +298,5 @@ def detect_key(
         mode=mode,
         confidence=confidence,
         chroma=chroma_distribution,
+        scores=scores,
     )

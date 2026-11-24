@@ -1,6 +1,6 @@
 """Thread-safe sliding-window ring buffer and session management for streaming audio."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 import threading
 import time
@@ -8,10 +8,15 @@ from typing import Callable
 
 import numpy as np
 
+from backend.dsp import AnalysisResult, StreamSmoother
+
 SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 DEFAULT_WINDOW_DURATION_SEC = 10.0
 DEFAULT_SESSION_TTL_SEC = 300.0
 DEFAULT_MAX_SESSIONS = 32
+SILENT_BOUNDARY_MIN_SEC = 0.9
+SILENT_BOUNDARY_RMS = 1e-4
+LEADING_SILENCE_TRIM_MIN_SEC = 0.1
 
 
 class SessionValidationError(ValueError):
@@ -119,10 +124,11 @@ class AudioRingBuffer:
 
 @dataclass
 class _SessionEntry:
-    """Internal container tracking a session's ring buffer and last access timestamp."""
+    """Internal container tracking a session's ring buffer, smoother, and last access timestamp."""
 
     buffer: AudioRingBuffer
     last_accessed: float
+    smoother: StreamSmoother = field(default_factory=StreamSmoother)
 
 
 class AudioBufferManager:
@@ -205,9 +211,44 @@ class AudioBufferManager:
                 )
                 self._sessions[validated_id] = entry
 
-            entry.buffer.append(samples)
+            chunk_f32 = np.asarray(samples, dtype=np.float32)
+            if chunk_f32.size > 0:
+                chunk_rms = float(np.sqrt(np.mean(chunk_f32 * chunk_f32)))
+                if chunk_rms < SILENT_BOUNDARY_RMS:
+                    min_silent_samples = int(round(SILENT_BOUNDARY_MIN_SEC * sample_rate))
+                    if entry.buffer.size == 0 or chunk_f32.size >= min_silent_samples:
+                        entry.buffer.clear()
+                        entry.smoother.reset()
+                        entry.last_accessed = now
+                        return (
+                            chunk_f32.copy(),
+                            sample_rate,
+                            round(chunk_f32.size / float(sample_rate), 3),
+                        )
+
+                if entry.buffer.size == 0:
+                    active = np.flatnonzero(np.abs(chunk_f32) >= SILENT_BOUNDARY_RMS)
+                    min_trim_samples = int(round(LEADING_SILENCE_TRIM_MIN_SEC * sample_rate))
+                    if active.size > 0 and int(active[0]) >= min_trim_samples:
+                        chunk_f32 = chunk_f32[int(active[0]) :]
+
+            entry.buffer.append(chunk_f32)
             entry.last_accessed = now
             return entry.buffer.get_samples(), sample_rate, entry.buffer.duration_sec
+
+    def smooth_session_result(
+        self,
+        session_id: str,
+        result: AnalysisResult,
+        key_scores: tuple[float, ...] | None = None,
+    ) -> AnalysisResult:
+        """Applies per-session temporal smoothing and hysteresis under the manager lock."""
+        validated_id = validate_session_id(session_id)
+        with self._lock:
+            entry = self._sessions.get(validated_id)
+            if entry is None:
+                return result
+            return entry.smoother.update(result, key_scores=key_scores)
 
     def clear_session(self, session_id: str) -> bool:
         """Deletes a single session buffer if present, returning True if it existed."""

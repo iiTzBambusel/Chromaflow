@@ -1,6 +1,8 @@
 """Musical tempo (BPM) detection using SuperFlux onset envelopes and autocorrelation."""
 
 from dataclasses import dataclass
+import math
+from typing import Optional
 import librosa
 import numpy as np
 
@@ -21,11 +23,12 @@ class TempoResult:
 
 MIN_RMS_THRESHOLD = 1e-6
 MIN_DURATION_SEC = 2.0
+MAX_TEMPO_WINDOW_SEC = 6.0
 DEFAULT_HOP_LENGTH = 512
 DEFAULT_MIN_BPM = 60.0
 DEFAULT_MAX_BPM = 200.0
 DEFAULT_PRIOR_BPM = 120.0
-DEFAULT_PRIOR_STD = 1.0
+DEFAULT_PRIOR_STD = 0.75
 SUPERFLUX_MAX_SIZE = 3
 TRANSIENT_CONFIDENCE_SCALE = 0.35
 
@@ -89,10 +92,51 @@ def _parabolic_peak_offset(values: np.ndarray, peak_index: int) -> float:
     return max(-0.5, min(0.5, delta))
 
 
+def _resolve_hop_length(sample_rate: int, hop_length: Optional[int]) -> int:
+    """Selects ~11.6 ms onset frame spacing across sample rates unless explicitly overridden."""
+    if hop_length is not None:
+        if hop_length <= 0:
+            raise TempoDetectionError(f"Hop length must be positive, got {hop_length}.")
+        return hop_length
+    if sample_rate <= 24000:
+        return 256
+    if sample_rate <= 48000:
+        return DEFAULT_HOP_LENGTH
+    return 1024
+
+
+def _calibrate_tempo_confidence(
+    ac_corr: np.ndarray,
+    min_lag: int,
+    max_lag: int,
+    best_lag: int,
+    onset_std: float,
+) -> float:
+    """Combines autocorrelation peak strength, background SNR, and transient energy."""
+    raw_corr = max(0.0, float(ac_corr[best_lag]))
+    transient_factor = (onset_std ** 2) / (onset_std ** 2 + TRANSIENT_CONFIDENCE_SCALE ** 2)
+
+    candidate_lags = np.arange(min_lag, max_lag + 1)
+    half_lag = int(round(best_lag / 2.0))
+    bg_mask = (
+        (np.abs(candidate_lags - best_lag) > 2)
+        & (np.abs(candidate_lags - 2 * best_lag) > 2)
+        & (np.abs(candidate_lags - half_lag) > 2)
+    )
+    bg_lags = candidate_lags[bg_mask]
+    bg_vals = ac_corr[bg_lags] if bg_lags.size >= 3 else ac_corr[candidate_lags]
+    bg_rms = max(0.02, float(np.sqrt(np.mean(bg_vals * bg_vals))))
+    snr = raw_corr / bg_rms
+
+    corr_score = 1.0 - math.exp(-raw_corr / 0.22)
+    prominence_factor = 1.0 / (1.0 + math.exp(-(snr - 2.8) / 0.9))
+    return max(0.0, min(1.0, corr_score * (0.35 + 0.65 * prominence_factor) * transient_factor))
+
+
 def detect_tempo(
     samples: np.ndarray,
     sample_rate: int = 44100,
-    hop_length: int = DEFAULT_HOP_LENGTH,
+    hop_length: Optional[int] = None,
     min_bpm: float = DEFAULT_MIN_BPM,
     max_bpm: float = DEFAULT_MAX_BPM,
     prior_bpm: float = DEFAULT_PRIOR_BPM,
@@ -103,25 +147,25 @@ def detect_tempo(
     Computes a SuperFlux onset-strength envelope (max_size=3 to suppress vibrato and
     beating on sustained chords), runs centered autocorrelation, weights candidate lags
     with a log-normal tempo prior, refines the dominant lag via parabolic interpolation,
-    and attenuates confidence when transient strength is weak.
+    and calibrates confidence from peak prominence and transient strength.
 
     Args:
         samples: 1D mono Float32 NumPy array of audio samples (at least 2.0s).
         sample_rate: Sampling rate in Hz.
-        hop_length: Number of samples between successive STFT onset frames.
+        hop_length: Samples between onset frames (None = adaptive ~11.6 ms resolution).
         min_bpm: Minimum candidate tempo in BPM.
         max_bpm: Maximum candidate tempo in BPM.
         prior_bpm: Center BPM of the log-normal octave preference prior.
         prior_std: Standard deviation (in octaves) of the log-normal prior.
 
     Returns:
-        TempoResult with estimated BPM, transient-damped confidence in [0.0, 1.0],
+        TempoResult with estimated BPM, calibrated confidence in [0.0, 1.0],
         beat interval in seconds, and onset envelope standard deviation.
 
     Raises:
         TempoDetectionError: If parameters or audio input are invalid, too short, or silent.
     """
-    if hop_length <= 0:
+    if hop_length is not None and hop_length <= 0:
         raise TempoDetectionError(f"Hop length must be positive, got {hop_length}.")
     if min_bpm <= 0 or max_bpm <= min_bpm:
         raise TempoDetectionError(
@@ -133,11 +177,18 @@ def detect_tempo(
         )
 
     samples_f32 = _validate_audio_input(samples, sample_rate)
+    max_tempo_samples = int(round(MAX_TEMPO_WINDOW_SEC * sample_rate))
+    tempo_samples = (
+        samples_f32[-max_tempo_samples:]
+        if samples_f32.size > max_tempo_samples
+        else samples_f32
+    )
+    effective_hop = _resolve_hop_length(sample_rate, hop_length)
 
     onset_env = librosa.onset.onset_strength(
-        y=samples_f32,
+        y=tempo_samples,
         sr=sample_rate,
-        hop_length=hop_length,
+        hop_length=effective_hop,
         max_size=SUPERFLUX_MAX_SIZE,
     )
     onset_std = float(np.std(onset_env))
@@ -156,7 +207,7 @@ def detect_tempo(
 
     ac_corr = ac_centered / float(ac_centered[0])
 
-    frame_rate = float(sample_rate) / float(hop_length)
+    frame_rate = float(sample_rate) / float(effective_hop)
     min_lag = max(1, int(np.floor(60.0 * frame_rate / float(max_bpm))))
     max_lag = min(len(ac_corr) - 2, int(np.ceil(60.0 * frame_rate / float(min_bpm))))
     if min_lag >= max_lag:
@@ -172,15 +223,18 @@ def detect_tempo(
 
     best_rel_index = int(np.argmax(scores))
     best_lag = min_lag + best_rel_index
-    raw_corr = max(0.0, float(ac_corr[best_lag]))
 
     offset = _parabolic_peak_offset(ac_corr, best_lag)
     refined_lag = float(best_lag) + offset
     estimated_bpm = (60.0 * frame_rate) / refined_lag
 
-    # Suppress false positives on steady tones/chords with weak onset variance
-    transient_factor = (onset_std ** 2) / (onset_std ** 2 + TRANSIENT_CONFIDENCE_SCALE ** 2)
-    confidence = max(0.0, min(1.0, raw_corr * transient_factor))
+    confidence = _calibrate_tempo_confidence(
+        ac_corr=ac_corr,
+        min_lag=min_lag,
+        max_lag=max_lag,
+        best_lag=best_lag,
+        onset_std=onset_std,
+    )
 
     return TempoResult(
         bpm=round(estimated_bpm, 2),

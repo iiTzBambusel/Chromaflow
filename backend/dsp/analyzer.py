@@ -38,28 +38,12 @@ class AnalysisResult:
     sample_rate: int
 
 
-def analyze_audio_samples(
+def analyze_audio_samples_with_scores(
     samples: np.ndarray,
     sample_rate: int = 44100,
     key_profile: ProfileName = "temperley",
-) -> AnalysisResult:
-    """Runs combined key and tempo analysis on a 1D mono audio array.
-
-    Handles short windows (< 2.0s) gracefully by returning ``status="buffering"``
-    with ``bpm=None`` while still providing key detection, and returns
-    ``status="silent"`` when signal RMS energy falls below the silence threshold.
-
-    Args:
-        samples: 1D mono Float32 NumPy array of audio samples.
-        sample_rate: Sampling rate in Hz.
-        key_profile: Tonal key profile set ('temperley' or 'krumhansl').
-
-    Returns:
-        AnalysisResult containing unified status, BPM, key, confidences, and metadata.
-
-    Raises:
-        AudioAnalysisError: If input array, sample rate, or profile is invalid.
-    """
+) -> tuple[AnalysisResult, tuple[float, ...]]:
+    """Runs combined key and tempo analysis and also returns raw 24-key correlation scores."""
     if key_profile not in ("temperley", "krumhansl"):
         raise AudioAnalysisError(
             f"Unsupported key profile '{key_profile}'. Use 'temperley' or 'krumhansl'."
@@ -84,26 +68,32 @@ def analyze_audio_samples(
 
     rms = float(np.sqrt(np.mean(samples_f32 * samples_f32)))
     if rms < MIN_RMS_THRESHOLD:
-        return AnalysisResult(
-            status="silent",
-            bpm=None,
-            key=None,
-            confidence=0.0,
-            key_confidence=0.0,
-            bpm_confidence=0.0,
-            duration=duration,
-            sample_rate=sample_rate,
+        return (
+            AnalysisResult(
+                status="silent",
+                bpm=None,
+                key=None,
+                confidence=0.0,
+                key_confidence=0.0,
+                bpm_confidence=0.0,
+                duration=duration,
+                sample_rate=sample_rate,
+            ),
+            (),
         )
 
     key_label: Optional[str] = None
     key_conf = 0.0
+    key_scores: tuple[float, ...] = ()
     try:
         key_res = detect_key(samples_f32, sample_rate=sample_rate, profile=key_profile)
         key_label = key_res.key
         key_conf = key_res.confidence
+        key_scores = key_res.scores
     except KeyDetectionError:
         key_label = None
         key_conf = 0.0
+        key_scores = ()
 
     bpm_val: Optional[float] = None
     bpm_conf = 0.0
@@ -122,13 +112,46 @@ def analyze_audio_samples(
 
     combined_conf = round(0.5 * (key_conf + bpm_conf), 4)
 
-    return AnalysisResult(
-        status=status_val,
-        bpm=bpm_val,
-        key=key_label,
-        confidence=combined_conf,
-        key_confidence=key_conf,
-        bpm_confidence=bpm_conf,
-        duration=duration,
-        sample_rate=sample_rate,
+    return (
+        AnalysisResult(
+            status=status_val,
+            bpm=bpm_val,
+            key=key_label,
+            confidence=combined_conf,
+            key_confidence=key_conf,
+            bpm_confidence=bpm_conf,
+            duration=duration,
+            sample_rate=sample_rate,
+        ),
+        key_scores,
     )
+
+
+def analyze_audio_samples(
+    samples: np.ndarray,
+    sample_rate: int = 44100,
+    key_profile: ProfileName = "temperley",
+) -> AnalysisResult:
+    """Runs combined key and tempo analysis on a 1D mono audio array.
+
+    Handles short windows (< 2.0s) gracefully by returning ``status="buffering"``
+    with ``bpm=None`` while still providing key detection, and returns
+    ``status="silent"`` when signal RMS energy falls below the silence threshold.
+
+    Args:
+        samples: 1D mono Float32 NumPy array of audio samples.
+        sample_rate: Sampling rate in Hz.
+        key_profile: Tonal key profile set ('temperley' or 'krumhansl').
+
+    Returns:
+        AnalysisResult containing unified status, BPM, key, confidences, and metadata.
+
+    Raises:
+        AudioAnalysisError: If input array, sample rate, or profile is invalid.
+    """
+    result, _ = analyze_audio_samples_with_scores(
+        samples,
+        sample_rate=sample_rate,
+        key_profile=key_profile,
+    )
+    return result

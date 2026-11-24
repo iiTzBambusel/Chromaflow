@@ -21,7 +21,7 @@ from backend.buffer import (
     SessionValidationError,
     validate_session_id,
 )
-from backend.dsp import AudioAnalysisError, analyze_audio_samples
+from backend.dsp import AudioAnalysisError, analyze_audio_samples_with_scores
 from backend.schemas import AnalyzeResponse, HealthResponse, SessionResetResponse
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap per audio chunk
@@ -181,7 +181,15 @@ def _run_analysis_pipeline(
         samples = audio_data.samples
         sample_rate = audio_data.sample_rate
 
-    result = analyze_audio_samples(samples, sample_rate=sample_rate)
+    result, key_scores = analyze_audio_samples_with_scores(
+        samples, sample_rate=sample_rate
+    )
+    if session_id is not None:
+        result = buffer_manager.smooth_session_result(
+            session_id=session_id,
+            result=result,
+            key_scores=key_scores,
+        )
 
     return AnalyzeResponse(
         status=result.status,
