@@ -4,6 +4,49 @@ import {
   TARGET_ANALYSIS_SAMPLE_RATE,
 } from "../shared/config.js";
 
+function gcd(a, b) {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+/**
+ * Compute exact rational block alignment between sourceSampleRate and targetSampleRate
+ * so chunk boundaries match integer sample counts in both domains without rounding drift.
+ */
+export function computeResampleAlignment(
+  sourceSampleRate,
+  targetSampleRate = TARGET_ANALYSIS_SAMPLE_RATE
+) {
+  if (!Number.isFinite(sourceSampleRate) || sourceSampleRate <= 0) {
+    throw new RangeError(
+      `sourceSampleRate must be positive, got ${sourceSampleRate}.`
+    );
+  }
+  if (!Number.isFinite(targetSampleRate) || targetSampleRate <= 0) {
+    throw new RangeError(
+      `targetSampleRate must be positive, got ${targetSampleRate}.`
+    );
+  }
+
+  const srcRate = Math.round(sourceSampleRate);
+  const dstRate = Math.round(targetSampleRate);
+  const divisor = gcd(srcRate, dstRate);
+  const stepSrc = srcRate / divisor;
+  const stepDst = dstRate / divisor;
+  const maxQuantum = Math.max(1, Math.round(srcRate * 0.05));
+
+  if (stepSrc <= maxQuantum) {
+    return { stepSrc, stepDst, exact: true };
+  }
+  return { stepSrc: 1, stepDst: 1, exact: false };
+}
+
 /**
  * Fixed-duration circular buffer for mono Float32 PCM samples with monotonic
  * write/acknowledge tracking so delta streaming neither drops nor duplicates audio.
@@ -107,36 +150,99 @@ export class PcmRingBuffer {
     return this.getLatest(this._size);
   }
 
-  extractPending({ forceFullWindow = false, minDurationSec = 0.5 } = {}) {
+  _readRange(startTotal, endTotal) {
+    const oldestTotal = this._totalWritten - this._size;
+    const clampedStart = Math.max(oldestTotal, startTotal);
+    const clampedEnd = Math.min(this._totalWritten, endTotal);
+    const count = clampedEnd - clampedStart;
+    if (count <= 0) {
+      return new Float32Array(0);
+    }
+
+    const ageFromEnd = this._totalWritten - clampedStart;
+    const startPos =
+      (((this._writePos - ageFromEnd) % this.capacity) + this.capacity) %
+      this.capacity;
+    const out = new Float32Array(count);
+    const firstPart = Math.min(count, this.capacity - startPos);
+    out.set(this._buffer.subarray(startPos, startPos + firstPart), 0);
+    const remaining = count - firstPart;
+    if (remaining > 0) {
+      out.set(this._buffer.subarray(0, remaining), firstPart);
+    }
+    return out;
+  }
+
+  extractPending({
+    forceFullWindow = false,
+    minDurationSec = 0.5,
+    contextPadSec = 0,
+    alignQuantum = 1,
+  } = {}) {
     const pending = this._totalWritten - this._ackedTotal;
     const minSamples = Math.max(
       1,
       Math.round(this.sampleRate * minDurationSec)
     );
+    const quantum =
+      Number.isInteger(alignQuantum) && alignQuantum > 1 ? alignQuantum : 1;
+    let padSamples = 0;
+    if (Number.isFinite(contextPadSec) && contextPadSec > 0) {
+      const rawPad = Math.max(1, Math.round(this.sampleRate * contextPadSec));
+      padSamples =
+        quantum > 1 ? Math.ceil(rawPad / quantum) * quantum : rawPad;
+    }
+
+    const oldestTotal = this._totalWritten - this._size;
     const overflowed = pending > this.capacity;
     const useFullWindow = Boolean(forceFullWindow) || overflowed;
 
     if (useFullWindow) {
-      if (this._size < minSamples) {
+      const endIdx = this._totalWritten - padSamples;
+      const availableCore = endIdx - oldestTotal;
+      const coreLen =
+        quantum > 1
+          ? Math.floor(availableCore / quantum) * quantum
+          : availableCore;
+      if (coreLen < minSamples) {
         return null;
       }
+      const startIdx = endIdx - coreLen;
       return {
-        samples: this.getLatest(this._size),
-        targetAck: this._totalWritten,
+        samples: this._readRange(startIdx, endIdx + padSamples),
+        targetAck: endIdx,
         isFullWindow: true,
         overflowed,
+        leftPadSamples: 0,
+        rightPadSamples: padSamples,
+        coreSamplesCount: coreLen,
       };
     }
 
-    if (pending < minSamples) {
+    const availableCore = pending - padSamples;
+    const coreLen =
+      quantum > 1
+        ? Math.floor(availableCore / quantum) * quantum
+        : availableCore;
+    if (coreLen < minSamples) {
       return null;
     }
 
+    const startIdx = this._ackedTotal;
+    const endIdx = startIdx + coreLen;
+    const availableHistory = Math.max(0, startIdx - oldestTotal);
+    const rawLeftPad = Math.min(padSamples, availableHistory);
+    const leftPad =
+      quantum > 1 ? Math.floor(rawLeftPad / quantum) * quantum : rawLeftPad;
+
     return {
-      samples: this.getLatest(pending),
-      targetAck: this._totalWritten,
+      samples: this._readRange(startIdx - leftPad, endIdx + padSamples),
+      targetAck: endIdx,
       isFullWindow: false,
       overflowed: false,
+      leftPadSamples: leftPad,
+      rightPadSamples: padSamples,
+      coreSamplesCount: coreLen,
     };
   }
 
@@ -166,7 +272,8 @@ export class PcmRingBuffer {
 export async function resampleMonoPcm(
   samples,
   sourceSampleRate,
-  targetSampleRate = TARGET_ANALYSIS_SAMPLE_RATE
+  targetSampleRate = TARGET_ANALYSIS_SAMPLE_RATE,
+  { trimStartSamples = 0, trimEndSamples = 0 } = {}
 ) {
   if (!samples || samples.length === 0) {
     throw new RangeError("samples must not be empty.");
@@ -186,20 +293,30 @@ export async function resampleMonoPcm(
   const dstRate = Math.round(targetSampleRate);
   const floatSamples =
     samples instanceof Float32Array ? samples : new Float32Array(samples);
+  const totalSrc = floatSamples.length;
+  const trimStart = Math.max(0, Math.min(totalSrc, Math.round(trimStartSamples)));
+  const trimEnd = Math.max(
+    0,
+    Math.min(totalSrc - trimStart, Math.round(trimEndSamples))
+  );
 
   if (srcRate <= dstRate && BACKEND_ALLOWED_SAMPLE_RATES.includes(srcRate)) {
+    const trimmed =
+      trimStart > 0 || trimEnd > 0
+        ? new Float32Array(floatSamples.subarray(trimStart, totalSrc - trimEnd))
+        : floatSamples;
     return {
-      samples: floatSamples,
+      samples: trimmed,
       sampleRate: srcRate,
     };
   }
 
   const targetLength = Math.max(
     1,
-    Math.round((floatSamples.length * dstRate) / srcRate)
+    Math.round((totalSrc * dstRate) / srcRate)
   );
   const offlineCtx = new OfflineAudioContext(1, targetLength, dstRate);
-  const inputBuffer = offlineCtx.createBuffer(1, floatSamples.length, srcRate);
+  const inputBuffer = offlineCtx.createBuffer(1, totalSrc, srcRate);
   inputBuffer.getChannelData(0).set(floatSamples);
 
   const source = offlineCtx.createBufferSource();
@@ -208,8 +325,13 @@ export async function resampleMonoPcm(
   source.start(0);
 
   const rendered = await offlineCtx.startRendering();
+  const renderedData = rendered.getChannelData(0);
+  const trimStartDst = Math.round((trimStart * dstRate) / srcRate);
+  const trimEndDst = Math.round((trimEnd * dstRate) / srcRate);
+  const endDst = Math.max(trimStartDst + 1, renderedData.length - trimEndDst);
+
   return {
-    samples: new Float32Array(rendered.getChannelData(0)),
+    samples: new Float32Array(renderedData.subarray(trimStartDst, endDst)),
     sampleRate: dstRate,
   };
 }

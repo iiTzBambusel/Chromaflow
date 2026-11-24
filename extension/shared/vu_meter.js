@@ -149,3 +149,59 @@ export function createPeakHoldState({
     },
   };
 }
+
+/**
+ * Smooth and throttle the numeric dB text readout (~5 Hz) so digits stay readable
+ * while the 24-segment LED meter continues animating smoothly at 20 Hz.
+ */
+export function createDbDisplaySmoother({
+  intervalMs = 200,
+  alpha = 0.35,
+  minDb = VU_MIN_DB,
+} = {}) {
+  let smoothedDb = null;
+  let lastEmitTime = -Infinity;
+  let displayedText = "-∞ dB";
+
+  function reset() {
+    smoothedDb = null;
+    lastEmitTime = -Infinity;
+    displayedText = "-∞ dB";
+  }
+
+  function update(db, { active = true, rms = null, nowMs = Date.now() } = {}) {
+    if (
+      !active ||
+      (typeof rms === "number" &&
+        (!Number.isFinite(rms) || rms <= RMS_SILENCE_FLOOR)) ||
+      typeof db !== "number" ||
+      !Number.isFinite(db) ||
+      db <= minDb
+    ) {
+      reset();
+      return "-∞ dB";
+    }
+
+    if (smoothedDb === null) {
+      smoothedDb = db;
+      lastEmitTime = nowMs;
+      displayedText = formatDbReadout(smoothedDb, { active: true, rms, minDb });
+      return displayedText;
+    }
+
+    smoothedDb = alpha * db + (1 - alpha) * smoothedDb;
+    if (nowMs - lastEmitTime >= intervalMs) {
+      lastEmitTime = nowMs;
+      displayedText = formatDbReadout(smoothedDb, { active: true, rms, minDb });
+    }
+    return displayedText;
+  }
+
+  return {
+    update,
+    reset,
+    get text() {
+      return displayedText;
+    },
+  };
+}

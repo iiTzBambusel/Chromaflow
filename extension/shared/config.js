@@ -10,6 +10,7 @@ export const SLIDING_WINDOW_SEC = 5.0;
 export const DISPATCH_INTERVAL_MS = 1500;
 export const MIN_CHUNK_DURATION_SEC = 0.5;
 export const TARGET_ANALYSIS_SAMPLE_RATE = 22050;
+export const RESAMPLE_CONTEXT_PAD_SEC = 0.025;
 export const BACKEND_ALLOWED_SAMPLE_RATES = Object.freeze([
   16000, 22050, 32000, 44100, 48000, 96000,
 ]);

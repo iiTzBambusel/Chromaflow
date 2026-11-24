@@ -16,9 +16,9 @@ import {
   getHarmonicMatches,
 } from "./shared/camelot.js";
 import {
+  createDbDisplaySmoother,
   createPeakHoldState,
   dbToLitSegments,
-  formatDbReadout,
   getSegmentZone,
 } from "./shared/vu_meter.js";
 
@@ -91,6 +91,11 @@ const peakHold = createPeakHoldState({
   holdTicks: 12,
   decayPerTick: 1,
   segmentCount: VU_SEGMENT_COUNT,
+});
+const dbDisplaySmoother = createDbDisplaySmoother({
+  intervalMs: 200,
+  alpha: 0.35,
+  minDb: VU_MIN_DB,
 });
 
 function formatCheckedAt(isoString) {
@@ -186,10 +191,10 @@ function renderVuLevel({ rms = 0, db = VU_MIN_DB, active = false } = {}) {
 
   const displayedDb = active ? Math.max(VU_MIN_DB, Math.min(0, safeDb)) : VU_MIN_DB;
   vuMeterEl.setAttribute("aria-valuenow", String(Math.round(displayedDb)));
-  vuDbEl.textContent = formatDbReadout(displayedDb, {
+  vuDbEl.textContent = dbDisplaySmoother.update(displayedDb, {
     active,
     rms,
-    minDb: VU_MIN_DB,
+    nowMs: performance.now(),
   });
 }
 

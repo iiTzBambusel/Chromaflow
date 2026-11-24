@@ -2,16 +2,22 @@ import {
   ANALYSIS_STATES,
   ANALYSIS_TIMEOUT_MS,
   ANALYZE_ENDPOINT,
+  BACKEND_ALLOWED_SAMPLE_RATES,
   BACKOFF_BASE_MS,
   BACKOFF_MAX_MS,
   DISPATCH_INTERVAL_MS,
   MAX_UPLOAD_BYTES,
   MIN_CHUNK_DURATION_SEC,
+  RESAMPLE_CONTEXT_PAD_SEC,
   SESSION_DELETE_TIMEOUT_MS,
   SESSIONS_ENDPOINT,
   TARGET_ANALYSIS_SAMPLE_RATE,
 } from "../shared/config.js";
-import { encodeWavPcm16, resampleMonoPcm } from "./pcm_buffer.js";
+import {
+  computeResampleAlignment,
+  encodeWavPcm16,
+  resampleMonoPcm,
+} from "./pcm_buffer.js";
 
 const VALID_ANALYZE_STATUSES = new Set([
   ANALYSIS_STATES.OK,
@@ -212,6 +218,15 @@ export function createAnalysisDispatcher({
   }
 
   const sessionId = crypto.randomUUID();
+  const roundedSampleRate = Math.round(sampleRate);
+  const roundedTargetRate = Math.round(targetSampleRate);
+  const needsResampling = !(
+    roundedSampleRate <= roundedTargetRate &&
+    BACKEND_ALLOWED_SAMPLE_RATES.includes(roundedSampleRate)
+  );
+  const resampleAlignment = needsResampling
+    ? computeResampleAlignment(roundedSampleRate, roundedTargetRate)
+    : { stepSrc: 1, stepDst: 1, exact: true };
   let stopped = false;
   let started = false;
   let needsReset = true;
@@ -319,6 +334,8 @@ export function createAnalysisDispatcher({
     const extracted = buffer.extractPending({
       forceFullWindow: needsReset,
       minDurationSec: minChunkDurationSec,
+      contextPadSec: needsResampling ? RESAMPLE_CONTEXT_PAD_SEC : 0,
+      alignQuantum: needsResampling ? resampleAlignment.stepSrc : 1,
     });
 
     if (!extracted) {
@@ -331,7 +348,11 @@ export function createAnalysisDispatcher({
       const resampled = await resampleMonoPcm(
         extracted.samples,
         sampleRate,
-        targetSampleRate
+        targetSampleRate,
+        {
+          trimStartSamples: extracted.leftPadSamples || 0,
+          trimEndSamples: extracted.rightPadSamples || 0,
+        }
       );
       if (stopped) {
         return;
