@@ -1290,9 +1290,23 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
                     readoutActive: vu.formatDbReadout(-12.4, { active: true }),
                     readoutIdle: vu.formatDbReadout(-12.4, { active: false }),
                     segmentsZones,
+                    dbSmootherCheck: (() => {
+                        const ds = vu.createDbDisplaySmoother({ intervalMs: 200, alpha: 0.35 });
+                        const t0 = ds.update(-20, { active: true, rms: 0.1, nowMs: 100 });
+                        const t1 = ds.update(-10, { active: true, rms: 0.3, nowMs: 150 });
+                        const t2 = ds.update(-10, { active: true, rms: 0.3, nowMs: 320 });
+                        const tOff = ds.update(-10, { active: false, rms: 0, nowMs: 400 });
+                        return { t0, t1, t2, tOff };
+                    })(),
                 };
             }"""
         )
+        assert module_checks["dbSmootherCheck"] == {
+            "t0": "-20 dB",
+            "t1": "-20 dB",
+            "t2": "-14 dB",
+            "tOff": "-∞ dB",
+        }
         assert module_checks["count24"] == 24
         assert module_checks["allValid"] is True
         assert module_checks["abMinor"] == "G# Minor · 1A"
@@ -1498,6 +1512,20 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
         assert vu_dom[14:20] == ["mid"] * 6
         assert vu_dom[20:] == ["peak"] * 4
 
+        vu_db_style = page.evaluate(
+            """() => {
+                const dbEl = document.getElementById('vu-db');
+                const badgesEl = document.querySelector('.hero-badges');
+                const csDb = getComputedStyle(dbEl);
+                return {
+                    whiteSpace: csDb.whiteSpace,
+                    badgesMinHeight: parseFloat(getComputedStyle(badgesEl).minHeight),
+                };
+            }"""
+        )
+        assert vu_db_style["whiteSpace"] == "nowrap"
+        assert vu_db_style["badgesMinHeight"] >= 44
+
         # Simulate popup closing via pagehide -> port disconnects -> vuSubscribers drops back to 0
         page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
         page.wait_for_function(
@@ -1521,4 +1549,134 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
         assert _count_offscreen_contexts(page) == 0
         assert page.locator("#vu-db").text_content() == "-∞ dB"
 
+        assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+
+
+def test_extension_e2e_seamless_overlap_discard_resampling_96khz(
+    tmp_path: Path,
+) -> None:
+    """Verify seamless 96 kHz -> 22.05 kHz overlap-discard delta resampling without clicks or drift."""
+    with _open_extension_context(tmp_path) as (context, extension_id):
+        page = context.new_page()
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        page.goto(f"chrome-extension://{extension_id}/popup.html")
+
+        result = page.evaluate(
+            """async () => {
+                const { RESAMPLE_CONTEXT_PAD_SEC, TARGET_ANALYSIS_SAMPLE_RATE } =
+                    await import('./shared/config.js');
+                const { PcmRingBuffer, computeResampleAlignment, resampleMonoPcm } =
+                    await import('./offscreen/pcm_buffer.js');
+
+                const srcRate = 96000;
+                const dstRate = TARGET_ANALYSIS_SAMPLE_RATE;
+                const alignment = computeResampleAlignment(srcRate, dstRate);
+                const durationSec = 4.0;
+                const totalSrcSamples = srcRate * durationSec;
+
+                const sine96 = new Float32Array(totalSrcSamples);
+                for (let i = 0; i < totalSrcSamples; i += 1) {
+                    sine96[i] = 0.7 * Math.sin((2 * Math.PI * 440 * i) / srcRate);
+                }
+
+                const ring = new PcmRingBuffer(srcRate, 5.0);
+                const chunkOutputs = [];
+                let totalAckedSrc = 0;
+
+                // Feed 4 x 1.0s blocks and extract/resample with overlap-discard padding
+                const step = srcRate;
+                for (let offset = 0; offset < totalSrcSamples; offset += step) {
+                    ring.push(sine96.subarray(offset, offset + step));
+                    const extracted = ring.extractPending({
+                        forceFullWindow: false,
+                        minDurationSec: 0.5,
+                        contextPadSec: RESAMPLE_CONTEXT_PAD_SEC,
+                        alignQuantum: alignment.stepSrc,
+                    });
+                    if (!extracted) {
+                        continue;
+                    }
+                    const resampled = await resampleMonoPcm(
+                        extracted.samples,
+                        srcRate,
+                        dstRate,
+                        {
+                            trimStartSamples: extracted.leftPadSamples || 0,
+                            trimEndSamples: extracted.rightPadSamples || 0,
+                        }
+                    );
+                    ring.acknowledge(extracted.targetAck);
+                    totalAckedSrc = extracted.targetAck;
+                    chunkOutputs.push({
+                        coreSrc: extracted.coreSamplesCount,
+                        leftPad: extracted.leftPadSamples,
+                        rightPad: extracted.rightPadSamples,
+                        samples: Array.from(resampled.samples),
+                    });
+                }
+
+                // Concatenated streamed output vs continuous full-signal reference
+                const streamed = [];
+                for (const c of chunkOutputs) {
+                    for (const s of c.samples) {
+                        streamed.push(s);
+                    }
+                }
+                const ref = await resampleMonoPcm(
+                    sine96.subarray(0, totalAckedSrc),
+                    srcRate,
+                    dstRate
+                );
+
+                // Measure step continuity across every internal chunk seam vs inner slope
+                let maxInnerStep = 0;
+                for (let i = 1; i < streamed.length; i += 1) {
+                    maxInnerStep = Math.max(
+                        maxInnerStep,
+                        Math.abs(streamed[i] - streamed[i - 1])
+                    );
+                }
+                const seamJumps = [];
+                let cursor = 0;
+                for (let k = 0; k < chunkOutputs.length - 1; k += 1) {
+                    cursor += chunkOutputs[k].samples.length;
+                    const jump = Math.abs(streamed[cursor] - streamed[cursor - 1]);
+                    seamJumps.push(jump);
+                }
+
+                // Compute interior RMS difference vs single-shot reference (skipping 20ms filter startup)
+                const skip = Math.round(dstRate * 0.02);
+                const cmpEnd = Math.min(streamed.length, ref.samples.length) - skip;
+                let sqErr = 0;
+                let count = 0;
+                for (let i = skip; i < cmpEnd; i += 1) {
+                    const d = streamed[i] - ref.samples[i];
+                    sqErr += d * d;
+                    count += 1;
+                }
+                const interiorRmsDiff = count > 0 ? Math.sqrt(sqErr / count) : 1;
+
+                return {
+                    alignment,
+                    chunkCount: chunkOutputs.length,
+                    totalAckedSrc,
+                    streamedLength: streamed.length,
+                    expectedLength: Math.round((totalAckedSrc * dstRate) / srcRate),
+                    maxInnerStep,
+                    seamJumps,
+                    interiorRmsDiff,
+                };
+            }"""
+        )
+
+        assert result["alignment"] == {"stepSrc": 640, "stepDst": 147, "exact": True}
+        assert result["chunkCount"] >= 3
+        assert result["streamedLength"] == result["expectedLength"]
+        for jump in result["seamJumps"]:
+            assert jump <= result["maxInnerStep"] * 1.15, (
+                f"Chunk seam discontinuity detected: jump={jump}, maxInner={result['maxInnerStep']}"
+            )
+        assert result["interiorRmsDiff"] < 0.02
         assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
