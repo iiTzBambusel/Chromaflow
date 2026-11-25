@@ -10,10 +10,20 @@ import {
   MSG_TYPES,
   OFFSCREEN_DOCUMENT_PATH,
   STORAGE_KEYS,
+  TRACK_STATES,
 } from "./shared/config.js";
 
 let creatingOffscreenPromise = null;
 const VALID_ANALYSIS_STATES = new Set(Object.values(ANALYSIS_STATES));
+const VALID_TRACK_STATES = new Set(Object.values(TRACK_STATES));
+
+function sanitizeTabTitle(rawTitle) {
+  if (typeof rawTitle !== "string") {
+    return null;
+  }
+  const cleaned = rawTitle.replace(/\s+/g, " ").trim();
+  return cleaned ? cleaned.slice(0, 300) : null;
+}
 
 function buildHealthSnapshot({
   state,
@@ -35,6 +45,7 @@ function buildHealthSnapshot({
 function buildCaptureSnapshot({
   state = CAPTURE_STATES.IDLE,
   tabId = null,
+  tabTitle = null,
   sampleRate = null,
   channelCount = null,
   passthroughActive = false,
@@ -44,6 +55,7 @@ function buildCaptureSnapshot({
   return {
     state,
     tabId,
+    tabTitle: sanitizeTabTitle(tabTitle),
     sampleRate,
     channelCount,
     passthroughActive,
@@ -125,6 +137,60 @@ function buildAnalysisSnapshot({
   };
 }
 
+function buildTrackSnapshot({
+  state = TRACK_STATES.IDLE,
+  source = null,
+  title = null,
+  artist = null,
+  genre = null,
+  coverUrl = null,
+  isProvisional = false,
+  canUpgrade = false,
+  scanAttempts = 0,
+  maxScanAttempts = 3,
+  nextRetrySec = null,
+  scanning = false,
+  cached = false,
+  error = null,
+  updatedAt = null,
+} = {}) {
+  const resolvedState = VALID_TRACK_STATES.has(state)
+    ? state
+    : TRACK_STATES.IDLE;
+  return {
+    state: resolvedState,
+    source: source === "fingerprint" || source === "tab_title" ? source : null,
+    title: typeof title === "string" && title.trim() ? title.trim() : null,
+    artist: typeof artist === "string" && artist.trim() ? artist.trim() : null,
+    genre: typeof genre === "string" && genre.trim() ? genre.trim() : null,
+    coverUrl:
+      typeof coverUrl === "string" && coverUrl.trim() ? coverUrl.trim() : null,
+    isProvisional: Boolean(isProvisional),
+    canUpgrade: Boolean(canUpgrade),
+    scanAttempts:
+      typeof scanAttempts === "number" && Number.isFinite(scanAttempts)
+        ? scanAttempts
+        : 0,
+    maxScanAttempts:
+      typeof maxScanAttempts === "number" &&
+      Number.isFinite(maxScanAttempts) &&
+      maxScanAttempts >= 1
+        ? maxScanAttempts
+        : 3,
+    nextRetrySec:
+      typeof nextRetrySec === "number" && Number.isFinite(nextRetrySec)
+        ? nextRetrySec
+        : null,
+    scanning: Boolean(scanning),
+    cached: Boolean(cached),
+    error: typeof error === "string" && error ? error : null,
+    updatedAt:
+      typeof updatedAt === "string" && updatedAt
+        ? updatedAt
+        : new Date().toISOString(),
+  };
+}
+
 async function updateBadge(state) {
   const style = BADGE_STYLE[state];
   if (!style) {
@@ -170,6 +236,12 @@ async function persistCaptureState(snapshot) {
 async function persistAnalysisState(snapshot) {
   await chrome.storage.local.set({
     [STORAGE_KEYS.ANALYSIS_STATE]: snapshot,
+  });
+}
+
+async function persistTrackState(snapshot) {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.TRACK_STATE]: snapshot,
   });
 }
 
@@ -243,6 +315,7 @@ async function reconcileCaptureState() {
       await persistAnalysisState(
         buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
       );
+      await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
       return idleSnapshot;
     }
     await syncBadge();
@@ -258,6 +331,7 @@ async function reconcileCaptureState() {
       const activeSnapshot = buildCaptureSnapshot({
         state: CAPTURE_STATES.CAPTURING,
         tabId: status.tabId ?? storedState?.tabId ?? null,
+        tabTitle: status.tabTitle ?? storedState?.tabTitle ?? null,
         sampleRate: status.sampleRate ?? null,
         channelCount: status.channelCount ?? null,
         passthroughActive: Boolean(status.passthroughActive),
@@ -271,6 +345,9 @@ async function reconcileCaptureState() {
       if (status.lastAnalysis && typeof status.lastAnalysis === "object") {
         await persistAnalysisState(buildAnalysisSnapshot(status.lastAnalysis));
       }
+      if (status.lastTrack && typeof status.lastTrack === "object") {
+        await persistTrackState(buildTrackSnapshot(status.lastTrack));
+      }
       return activeSnapshot;
     }
   } catch {
@@ -283,11 +360,21 @@ async function reconcileCaptureState() {
   await persistAnalysisState(
     buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
   );
+  await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
   return idleSnapshot;
 }
 
-async function startCapture({ streamId, tabId = null }) {
+async function startCapture({ streamId, tabId = null, tabTitle = null }) {
   const normalizedTabId = typeof tabId === "number" ? tabId : null;
+  let normalizedTabTitle = sanitizeTabTitle(tabTitle);
+  if (!normalizedTabTitle && normalizedTabId !== null) {
+    try {
+      const tab = await chrome.tabs.get(normalizedTabId);
+      normalizedTabTitle = sanitizeTabTitle(tab?.title);
+    } catch {
+      // Best-effort lookup under activeTab
+    }
+  }
   if (typeof streamId !== "string" || !streamId.trim()) {
     const errSnapshot = buildCaptureSnapshot({
       state: CAPTURE_STATES.ERROR,
@@ -298,6 +385,7 @@ async function startCapture({ streamId, tabId = null }) {
     await persistAnalysisState(
       buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
     );
+    await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
     return errSnapshot;
   }
 
@@ -305,6 +393,7 @@ async function startCapture({ streamId, tabId = null }) {
     buildCaptureSnapshot({
       state: CAPTURE_STATES.STARTING,
       tabId: normalizedTabId,
+      tabTitle: normalizedTabTitle,
     })
   );
 
@@ -315,12 +404,14 @@ async function startCapture({ streamId, tabId = null }) {
       type: MSG_TYPES.OFFSCREEN_START_CAPTURE,
       streamId,
       tabId: normalizedTabId,
+      tabTitle: normalizedTabTitle,
     });
 
     if (response?.ok) {
       const activeSnapshot = buildCaptureSnapshot({
         state: CAPTURE_STATES.CAPTURING,
         tabId: response.tabId ?? normalizedTabId,
+        tabTitle: response.tabTitle ?? normalizedTabTitle,
         sampleRate: response.sampleRate ?? null,
         channelCount: response.channelCount ?? null,
         passthroughActive: Boolean(response.passthroughActive),
@@ -330,6 +421,9 @@ async function startCapture({ streamId, tabId = null }) {
       await persistCaptureState(activeSnapshot);
       await persistAnalysisState(
         buildAnalysisSnapshot({ state: ANALYSIS_STATES.BUFFERING })
+      );
+      await persistTrackState(
+        buildTrackSnapshot({ state: TRACK_STATES.BUFFERING, canUpgrade: true })
       );
       return activeSnapshot;
     }
@@ -345,6 +439,7 @@ async function startCapture({ streamId, tabId = null }) {
     await persistAnalysisState(
       buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
     );
+    await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
     return errSnapshot;
   } catch (err) {
     await closeOffscreenDocumentIfOpen();
@@ -357,6 +452,7 @@ async function startCapture({ streamId, tabId = null }) {
     await persistAnalysisState(
       buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
     );
+    await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
     return errSnapshot;
   }
 }
@@ -379,6 +475,7 @@ async function stopCapture() {
   await persistAnalysisState(
     buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
   );
+  await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
   return idleSnapshot;
 }
 
@@ -389,6 +486,7 @@ async function handleCaptureEnded() {
   await persistAnalysisState(
     buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE })
   );
+  await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
   return { ok: true, captureState: idleSnapshot };
 }
 
@@ -418,6 +516,100 @@ async function getAnalysisState() {
     return buildAnalysisSnapshot(cached);
   }
   return buildAnalysisSnapshot({ state: ANALYSIS_STATES.IDLE });
+}
+
+async function handleTrackUpdate({ tabId = null, snapshot = null } = {}) {
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.CAPTURE_STATE);
+  const captureState = stored?.[STORAGE_KEYS.CAPTURE_STATE];
+  if (captureState?.state !== CAPTURE_STATES.CAPTURING) {
+    return { ok: true, ignored: true };
+  }
+  if (
+    typeof tabId === "number" &&
+    typeof captureState?.tabId === "number" &&
+    captureState.tabId !== tabId
+  ) {
+    return { ok: true, ignored: true };
+  }
+
+  const normalized = buildTrackSnapshot(snapshot || {});
+  await persistTrackState(normalized);
+  return { ok: true, trackState: normalized };
+}
+
+async function getTrackState() {
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.TRACK_STATE);
+  const cached = stored?.[STORAGE_KEYS.TRACK_STATE];
+  if (cached && typeof cached.state === "string") {
+    return buildTrackSnapshot(cached);
+  }
+  return buildTrackSnapshot({ state: TRACK_STATES.IDLE });
+}
+
+async function handleUpdateTabTitle({ tabId = null, tabTitle = null } = {}) {
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.CAPTURE_STATE);
+  const captureState = stored?.[STORAGE_KEYS.CAPTURE_STATE];
+  if (captureState?.state !== CAPTURE_STATES.CAPTURING) {
+    return { ok: true, ignored: true };
+  }
+  if (
+    typeof tabId === "number" &&
+    typeof captureState?.tabId === "number" &&
+    captureState.tabId !== tabId
+  ) {
+    return { ok: true, ignored: true };
+  }
+
+  const sanitized = sanitizeTabTitle(tabTitle);
+  const nextTabId =
+    captureState.tabId ?? (typeof tabId === "number" ? tabId : null);
+  if (
+    sanitized === (captureState.tabTitle ?? null) &&
+    nextTabId === (captureState.tabId ?? null)
+  ) {
+    return { ok: true, unchanged: true };
+  }
+
+  const updated = buildCaptureSnapshot({
+    ...captureState,
+    tabId: nextTabId,
+    tabTitle: sanitized,
+  });
+  await persistCaptureState(updated);
+
+  if (await hasOffscreenDocument()) {
+    try {
+      await chrome.runtime.sendMessage({
+        target: MSG_TARGETS.OFFSCREEN,
+        type: MSG_TYPES.OFFSCREEN_UPDATE_TAB_TITLE,
+        tabTitle: sanitized,
+      });
+    } catch {
+      // Offscreen may have closed concurrently
+    }
+  }
+  return { ok: true, captureState: updated };
+}
+
+async function handleIdentifyTrack({ force = true } = {}) {
+  if (!(await hasOffscreenDocument())) {
+    return { ok: false, error: "Kein aktives Tab-Capture." };
+  }
+  const response = await chrome.runtime.sendMessage({
+    target: MSG_TARGETS.OFFSCREEN,
+    type: MSG_TYPES.OFFSCREEN_IDENTIFY_TRACK,
+    force: Boolean(force),
+  });
+  if (
+    response?.ok &&
+    response.snapshot &&
+    typeof response.snapshot === "object"
+  ) {
+    const normalized = buildTrackSnapshot(response.snapshot);
+    await persistTrackState(normalized);
+    return { ok: true, snapshot: normalized };
+  }
+  return response;
 }
 
 async function handleTabRemoved(removedTabId) {
@@ -529,6 +721,20 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   void handleTabRemoved(tabId);
 });
 
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const nextTitle =
+    typeof changeInfo?.title === "string" && changeInfo.title.trim()
+      ? changeInfo.title
+      : changeInfo?.status === "complete" &&
+          typeof tab?.title === "string" &&
+          tab.title.trim()
+        ? tab.title
+        : null;
+  if (nextTitle) {
+    void handleUpdateTabTitle({ tabId, tabTitle: nextTitle });
+  }
+});
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (
     areaName === "local" &&
@@ -591,7 +797,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === MSG_TYPES.START_CAPTURE) {
-    startCapture({ streamId: message.streamId, tabId: message.tabId })
+    startCapture({
+      streamId: message.streamId,
+      tabId: message.tabId,
+      tabTitle: message.tabTitle,
+    })
       .then(sendResponse)
       .catch((err) =>
         sendResponse(
@@ -661,6 +871,66 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               err?.message || "Analyse-Status konnte nicht geladen werden.",
           })
         )
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.TRACK_UPDATE) {
+    handleTrackUpdate({
+      tabId: message.tabId,
+      snapshot: message.snapshot,
+    })
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error:
+            err?.message ||
+            "Track-Status konnte nicht aktualisiert werden.",
+        })
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.GET_TRACK_STATE) {
+    getTrackState()
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse(
+          buildTrackSnapshot({
+            state: TRACK_STATES.ERROR,
+            error:
+              err?.message || "Track-Status konnte nicht geladen werden.",
+          })
+        )
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.UPDATE_TAB_TITLE) {
+    handleUpdateTabTitle({
+      tabId: message.tabId,
+      tabTitle: message.tabTitle,
+    })
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error:
+            err?.message || "Tab-Titel konnte nicht aktualisiert werden.",
+        })
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.IDENTIFY_TRACK) {
+    handleIdentifyTrack({ force: message.force })
+      .then(sendResponse)
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error: err?.message || "Track-Erkennung fehlgeschlagen.",
+        })
       );
     return true;
   }

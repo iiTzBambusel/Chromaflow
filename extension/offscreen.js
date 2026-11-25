@@ -9,6 +9,7 @@ import {
 import { createAnalysisDispatcher } from "./offscreen/analysis_dispatcher.js";
 import { createCaptureAudioGraph } from "./offscreen/audio_graph.js";
 import { PcmRingBuffer } from "./offscreen/pcm_buffer.js";
+import { createTrackRecognizer } from "./offscreen/track_recognizer.js";
 import { rmsToDb } from "./shared/vu_meter.js";
 
 let activeSession = null;
@@ -45,6 +46,22 @@ async function sendAnalysisUpdate(tabId, snapshot) {
     });
   } catch {
     // Background service worker may be waking or closing
+  }
+}
+
+async function sendTrackUpdate(tabId, snapshot) {
+  try {
+    const res = await chrome.runtime.sendMessage({
+      target: MSG_TARGETS.BACKGROUND,
+      type: MSG_TYPES.TRACK_UPDATE,
+      tabId: tabId ?? null,
+      snapshot,
+    });
+    if (res?.ok === false || res?.ignored) {
+      console.warn("[Chromaflow] TRACK_UPDATE rejected/ignored:", res);
+    }
+  } catch (err) {
+    console.warn("[Chromaflow] TRACK_UPDATE failed:", err);
   }
 }
 
@@ -115,6 +132,7 @@ async function stopActiveCapture() {
   const session = activeSession;
   activeSession = null;
   disconnectAllVuPorts();
+  session?.trackRecognizer?.stop();
   if (session?.dispatcher) {
     try {
       await session.dispatcher.stop();
@@ -137,6 +155,7 @@ async function handleUnexpectedStreamEnded(tabId) {
   }
   if (sessionToStop) {
     disconnectAllVuPorts();
+    sessionToStop.trackRecognizer?.stop();
     try {
       await sessionToStop.dispatcher?.stop();
     } catch {
@@ -156,7 +175,7 @@ async function handleUnexpectedStreamEnded(tabId) {
   }
 }
 
-async function startCaptureFromStreamId(streamId, tabId) {
+async function startCaptureFromStreamId(streamId, tabId, tabTitle = null) {
   if (typeof streamId !== "string" || !streamId.trim()) {
     return {
       ok: false,
@@ -221,16 +240,35 @@ async function startCaptureFromStreamId(streamId, tabId) {
       if (activeSession?.dispatcher === dispatcher) {
         activeSession.lastAnalysis = snapshot;
         void sendAnalysisUpdate(normalizedTabId, snapshot);
+        activeSession.trackRecognizer?.notifyAnalysis({
+          status: snapshot.state,
+          duration: snapshot.duration,
+          regimeEpoch: snapshot.regimeEpoch,
+        });
+      }
+    },
+  });
+
+  const trackRecognizer = createTrackRecognizer({
+    sessionId: dispatcher.sessionId,
+    tabTitle,
+    onUpdate: (trackSnapshot) => {
+      if (activeSession?.trackRecognizer === trackRecognizer) {
+        activeSession.lastTrack = trackSnapshot;
+        void sendTrackUpdate(normalizedTabId, trackSnapshot);
       }
     },
   });
 
   activeSession = {
     tabId: normalizedTabId,
+    tabTitle: typeof tabTitle === "string" ? tabTitle : null,
     graph,
     pcmBuffer,
     dispatcher,
+    trackRecognizer,
     lastAnalysis: null,
+    lastTrack: null,
   };
   dispatcher.start();
   startVuMeterLoopIfNeeded();
@@ -238,6 +276,7 @@ async function startCaptureFromStreamId(streamId, tabId) {
   return {
     ok: true,
     tabId: normalizedTabId,
+    tabTitle: activeSession.tabTitle,
     sampleRate: graph.sampleRate,
     channelCount: graph.channelCount,
     passthroughActive: graph.passthroughActive,
@@ -252,6 +291,7 @@ function getCurrentStatus() {
       ok: true,
       capturing: false,
       tabId: null,
+      tabTitle: null,
       sampleRate: null,
       channelCount: null,
       passthroughActive: false,
@@ -259,6 +299,7 @@ function getCurrentStatus() {
       audioContextState: null,
       bufferedSec: 0,
       lastAnalysis: null,
+      lastTrack: null,
       vuSubscribers: vuPorts.size,
     };
   }
@@ -267,9 +308,11 @@ function getCurrentStatus() {
     ok: true,
     capturing: true,
     tabId: activeSession.tabId,
+    tabTitle: activeSession.tabTitle,
     ...activeSession.graph.getInfo(),
     bufferedSec: activeSession.pcmBuffer?.durationSec ?? 0,
     lastAnalysis: activeSession.lastAnalysis ?? null,
+    lastTrack: activeSession.lastTrack ?? null,
     vuSubscribers: vuPorts.size,
   };
 }
@@ -316,7 +359,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === MSG_TYPES.OFFSCREEN_START_CAPTURE) {
-    enqueue(() => startCaptureFromStreamId(message.streamId, message.tabId))
+    enqueue(() =>
+      startCaptureFromStreamId(message.streamId, message.tabId, message.tabTitle)
+    )
       .then(sendResponse)
       .catch((err) =>
         sendResponse({
@@ -324,6 +369,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           error:
             err?.message ||
             "Unbekannter Fehler beim Starten des Offscreen-Captures.",
+        })
+      );
+    return true;
+  }
+
+  if (message?.type === MSG_TYPES.OFFSCREEN_UPDATE_TAB_TITLE) {
+    if (activeSession?.trackRecognizer) {
+      activeSession.tabTitle =
+        typeof message.tabTitle === "string" ? message.tabTitle : null;
+      activeSession.trackRecognizer.setTabTitle(activeSession.tabTitle);
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message?.type === MSG_TYPES.OFFSCREEN_IDENTIFY_TRACK) {
+    if (!activeSession?.trackRecognizer) {
+      sendResponse({ ok: false, error: "Kein aktives Tab-Capture." });
+      return false;
+    }
+    const sessionRef = activeSession;
+    sessionRef.trackRecognizer
+      .identifyNow({ force: Boolean(message.force) })
+      .then((snapshot) => {
+        if (activeSession === sessionRef && snapshot) {
+          sessionRef.lastTrack = snapshot;
+        }
+        sendResponse({ ok: true, snapshot });
+      })
+      .catch((err) =>
+        sendResponse({
+          ok: false,
+          error: err?.message || "Track-Erkennung fehlgeschlagen.",
         })
       );
     return true;

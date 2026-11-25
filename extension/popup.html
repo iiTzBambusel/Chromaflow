@@ -67,14 +67,22 @@
           <dt class="mono">LAST CHECK</dt>
           <dd id="checked-at-value" class="mono tabular">—</dd>
         </div>
+        <div class="diag-item diag-item--wide">
+          <dt class="mono">TAB TITLE</dt>
+          <dd id="diag-tab-title-value" class="mono">—</dd>
+        </div>
+        <div class="diag-item diag-item--wide">
+          <dt class="mono">TRACK</dt>
+          <dd id="diag-track-value" class="mono tabular">—</dd>
+        </div>
       </dl>
       <p id="hint-box" class="hint-box hint-box--warn" hidden></p>
     </section>
 
     <section id="hero-card" class="studio-card hero-card" data-studio-state="idle" aria-live="polite">
       <div class="hero-main">
-        <div class="cover-slot" aria-hidden="true">
-          <svg class="cover-svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+        <div id="hero-cover-slot" class="cover-slot" aria-hidden="true">
+          <svg id="hero-cover-svg" class="cover-svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
             <rect width="64" height="64" rx="3" fill="#171c29" />
             <circle cx="32" cy="32" r="21" stroke="#1e293b" stroke-width="1.5" />
             <circle cx="32" cy="32" r="14" stroke="#00f0ff" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4" />
@@ -86,7 +94,23 @@
         </div>
 
         <div class="hero-info">
-          <h2 id="hero-title" class="hero-title">BEREIT FÜR ANALYSE</h2>
+          <div class="hero-title-row">
+            <h2 id="hero-title" class="hero-title">BEREIT FÜR ANALYSE</h2>
+            <button
+              type="button"
+              id="identify-btn"
+              class="icon-btn icon-btn--compact"
+              data-scanning="false"
+              aria-label="Track erneut erkennen"
+              title="Track erneut erkennen"
+              hidden
+            >
+              <svg class="identify-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+          </div>
           <p id="hero-subtitle" class="hero-subtitle">Wähle einen Tab mit Audio und starte Capture</p>
 
           <div class="hero-badges">
@@ -97,8 +121,8 @@
             <div id="key-badge" class="telemetry-badge badge-key">
               <span id="analysis-key" class="mono">— KEY</span>
             </div>
-            <div id="genre-badge" class="telemetry-badge badge-genre">
-              <span class="mono">GENRE · PHASE 4</span>
+            <div id="genre-badge" class="telemetry-badge badge-genre" data-active="false">
+              <span id="analysis-genre" class="mono">GENRE —</span>
             </div>
           </div>
         </div>

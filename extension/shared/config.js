@@ -1,10 +1,14 @@
 export const BACKEND_BASE_URL = "http://localhost:8000";
 export const HEALTH_ENDPOINT = `${BACKEND_BASE_URL}/health`;
 export const ANALYZE_ENDPOINT = `${BACKEND_BASE_URL}/api/analyze`;
+export const IDENTIFY_ENDPOINT = `${BACKEND_BASE_URL}/api/identify`;
+export const COVER_ENDPOINT = `${BACKEND_BASE_URL}/api/cover`;
 export const SESSIONS_ENDPOINT = `${BACKEND_BASE_URL}/api/sessions`;
 export const EXPECTED_SERVICE_NAME = "chromaflow-backend";
 export const HEALTH_TIMEOUT_MS = 3000;
 export const ANALYSIS_TIMEOUT_MS = 8000;
+export const IDENTIFY_TIMEOUT_MS = 15000;
+export const IDENTIFY_MIN_DURATION_SEC = 4.5;
 export const SESSION_DELETE_TIMEOUT_MS = 1500;
 export const SLIDING_WINDOW_SEC = 5.0;
 export const DISPATCH_INTERVAL_MS = 1500;
@@ -51,6 +55,15 @@ export const ANALYSIS_STATES = Object.freeze({
   ERROR: "error",
 });
 
+export const TRACK_STATES = Object.freeze({
+  IDLE: "idle",
+  BUFFERING: "buffering",
+  MATCHED: "matched",
+  UNMATCHED: "unmatched",
+  COOLDOWN: "cooldown",
+  ERROR: "error",
+});
+
 export const MSG_TARGETS = Object.freeze({
   BACKGROUND: "background",
   OFFSCREEN: "offscreen",
@@ -61,19 +74,26 @@ export const MSG_TYPES = Object.freeze({
   CHECK_HEALTH: "chromaflow:check-health",
   GET_CAPTURE_STATE: "chromaflow:get-capture-state",
   GET_ANALYSIS_STATE: "chromaflow:get-analysis-state",
+  GET_TRACK_STATE: "chromaflow:get-track-state",
   START_CAPTURE: "chromaflow:start-capture",
   STOP_CAPTURE: "chromaflow:stop-capture",
+  UPDATE_TAB_TITLE: "chromaflow:update-tab-title",
+  IDENTIFY_TRACK: "chromaflow:identify-track",
   CAPTURE_ENDED: "chromaflow:capture-ended",
   ANALYSIS_UPDATE: "chromaflow:analysis-update",
+  TRACK_UPDATE: "chromaflow:track-update",
   OFFSCREEN_START_CAPTURE: "chromaflow:offscreen-start-capture",
   OFFSCREEN_STOP_CAPTURE: "chromaflow:offscreen-stop-capture",
   OFFSCREEN_GET_STATUS: "chromaflow:offscreen-get-status",
+  OFFSCREEN_UPDATE_TAB_TITLE: "chromaflow:offscreen-update-tab-title",
+  OFFSCREEN_IDENTIFY_TRACK: "chromaflow:offscreen-identify-track",
 });
 
 export const STORAGE_KEYS = Object.freeze({
   BACKEND_HEALTH: "backendHealth",
   CAPTURE_STATE: "captureState",
   ANALYSIS_STATE: "analysisState",
+  TRACK_STATE: "trackState",
 });
 
 export const BADGE_STYLE = Object.freeze({

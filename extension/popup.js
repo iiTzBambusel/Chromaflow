@@ -1,11 +1,13 @@
 import {
   ANALYSIS_STATES,
+  BACKEND_BASE_URL,
   CAPTURE_STATES,
   HEALTH_ENDPOINT,
   HEALTH_STATES,
   MSG_TYPES,
   PORT_NAMES,
   STORAGE_KEYS,
+  TRACK_STATES,
   VU_MAX_DB,
   VU_MIN_DB,
   VU_SEGMENT_COUNT,
@@ -33,14 +35,21 @@ const endpointValueEl = document.getElementById("endpoint-value");
 const serviceValueEl = document.getElementById("service-value");
 const latencyValueEl = document.getElementById("latency-value");
 const checkedAtValueEl = document.getElementById("checked-at-value");
+const diagTabTitleValueEl = document.getElementById("diag-tab-title-value");
+const diagTrackValueEl = document.getElementById("diag-track-value");
 const hintBoxEl = document.getElementById("hint-box");
 
 const heroCardEl = document.getElementById("hero-card");
+const heroCoverSlotEl = document.getElementById("hero-cover-slot");
+const heroCoverSvgEl = document.getElementById("hero-cover-svg");
 const heroTitleEl = document.getElementById("hero-title");
+const identifyBtnEl = document.getElementById("identify-btn");
 const heroSubtitleEl = document.getElementById("hero-subtitle");
 const bpmBadgeEl = document.getElementById("bpm-badge");
 const analysisBpmEl = document.getElementById("analysis-bpm");
 const analysisKeyEl = document.getElementById("analysis-key");
+const genreBadgeEl = document.getElementById("genre-badge");
+const analysisGenreEl = document.getElementById("analysis-genre");
 const confidenceTrackEl = document.getElementById("confidence-track");
 const confidenceFillEl = document.getElementById("confidence-fill");
 const analysisConfidenceEl = document.getElementById("analysis-confidence");
@@ -78,8 +87,15 @@ const STUDIO_STATE_LABELS = Object.freeze({
 });
 
 let activeTabId = null;
+let activeTabTitle = null;
 let currentCaptureSnapshot = { state: CAPTURE_STATES.IDLE };
 let currentAnalysisSnapshot = { state: ANALYSIS_STATES.IDLE };
+let currentTrackSnapshot = { state: TRACK_STATES.IDLE };
+let failedCoverUrl = null;
+
+const LOCAL_COVER_URL_RE = new RegExp(
+  `^${BACKEND_BASE_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/cover/[a-f0-9]{24}$`
+);
 
 let drawerUserPinned = false;
 let drawerOpen = false;
@@ -399,18 +415,11 @@ function formatCaptureTelemetryLine(captureSnap, analysisSnap, studioState) {
     parts.push(
       captureSnap.passthroughActive ? "PASSTHROUGH ON" : "PASSTHROUGH OFF"
     );
-    parts.push(
-      typeof captureSnap.tabId === "number"
-        ? `TAB #${captureSnap.tabId}`
-        : "AKTIVER TAB"
-    );
     return parts.join(" · ");
   }
 
   if (captureSnap?.state === CAPTURE_STATES.STARTING) {
-    return typeof captureSnap.tabId === "number"
-      ? `TAB #${captureSnap.tabId} · PASSTHROUGH WIRD GESTARTET…`
-      : "PASSTHROUGH WIRD GESTARTET…";
+    return "PASSTHROUGH WIRD GESTARTET…";
   }
 
   if (
@@ -493,6 +502,57 @@ function renderMatchingCard(analysisSnap, studioState) {
       : "Warte auf verwertbares Tonart-/Tempo-Fenster für Camelot-Nachbarn…";
 }
 
+function resolveSafeCoverUrl(rawUrl) {
+  if (typeof rawUrl !== "string") {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed === failedCoverUrl) {
+    return null;
+  }
+  if (LOCAL_COVER_URL_RE.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^\/api\/cover\/[a-f0-9]{24}$/.test(trimmed)) {
+    const full = `${BACKEND_BASE_URL}${trimmed}`;
+    return full === failedCoverUrl ? null : full;
+  }
+  return null;
+}
+
+function renderHeroCover(coverUrl) {
+  const safeUrl = resolveSafeCoverUrl(coverUrl);
+  const existingImg = document.getElementById("hero-cover-img");
+
+  if (!safeUrl) {
+    if (existingImg) {
+      existingImg.remove();
+    }
+    heroCoverSvgEl.removeAttribute("hidden");
+    return;
+  }
+
+  heroCoverSvgEl.setAttribute("hidden", "");
+  if (existingImg && existingImg.getAttribute("src") === safeUrl) {
+    return;
+  }
+
+  const img = existingImg || document.createElement("img");
+  img.id = "hero-cover-img";
+  img.className = "cover-img";
+  img.alt = "Album-Cover";
+  img.setAttribute("src", safeUrl);
+  img.onerror = () => {
+    console.warn("[Chromaflow] cover image failed to load:", safeUrl);
+    failedCoverUrl = safeUrl;
+    img.remove();
+    heroCoverSvgEl.removeAttribute("hidden");
+  };
+  if (!existingImg) {
+    heroCoverSlotEl.appendChild(img);
+  }
+}
+
 function renderStudioUi() {
   const captureState = Object.values(CAPTURE_STATES).includes(
     currentCaptureSnapshot?.state
@@ -511,26 +571,147 @@ function renderStudioUi() {
   captureBadgeEl.dataset.studioState = studioState;
   captureLabelEl.textContent = STUDIO_STATE_LABELS[studioState] || "IDLE";
 
-  // Track-Hero title & subtitle
-  const effectiveTabId =
-    typeof currentCaptureSnapshot?.tabId === "number"
-      ? currentCaptureSnapshot.tabId
-      : activeTabId;
+  // Track-Hero title, subtitle, cover, genre & re-scan control
+  const rawCaptureTitle =
+    typeof currentCaptureSnapshot?.tabTitle === "string" &&
+    currentCaptureSnapshot.tabTitle.trim()
+      ? currentCaptureSnapshot.tabTitle.trim()
+      : null;
+  const displayTabTitle = rawCaptureTitle || activeTabTitle || "AKTIVER TAB";
+
+  const isCapturing = captureState === CAPTURE_STATES.CAPTURING;
+  const isTrackMatched =
+    studioState !== "idle" &&
+    (currentTrackSnapshot?.state === TRACK_STATES.MATCHED ||
+      currentTrackSnapshot?.state === TRACK_STATES.COOLDOWN) &&
+    typeof currentTrackSnapshot?.title === "string" &&
+    currentTrackSnapshot.title.trim().length > 0;
+
+  identifyBtnEl.hidden = !isCapturing;
+  const isScanning = Boolean(currentTrackSnapshot?.scanning);
+  identifyBtnEl.disabled = !isCapturing || isScanning;
+  identifyBtnEl.dataset.scanning = isScanning ? "true" : "false";
+
+  const trackStateLabel = currentTrackSnapshot?.state || TRACK_STATES.IDLE;
+  const trackSourceLabel = currentTrackSnapshot?.source || "—";
+  const diagAttempts =
+    typeof currentTrackSnapshot?.scanAttempts === "number"
+      ? currentTrackSnapshot.scanAttempts
+      : 0;
+  const diagMaxAttempts =
+    typeof currentTrackSnapshot?.maxScanAttempts === "number"
+      ? currentTrackSnapshot.maxScanAttempts
+      : 3;
+  const trackDiagBase = `${trackStateLabel} · ${trackSourceLabel} (${diagAttempts}/${diagMaxAttempts}) · cover=${currentTrackSnapshot?.coverUrl ? "ok" : "none"}`;
+  diagTabTitleValueEl.textContent =
+    rawCaptureTitle || activeTabTitle || "— (nicht verfügbar)";
+  diagTrackValueEl.textContent = currentTrackSnapshot?.error
+    ? `${trackDiagBase} · ${currentTrackSnapshot.error}`
+    : trackDiagBase;
 
   if (studioState === "idle") {
     heroTitleEl.textContent = "BEREIT FÜR ANALYSE";
+    heroTitleEl.removeAttribute("title");
     heroSubtitleEl.textContent =
       "Wähle einen Tab mit Audio und starte Capture";
+    heroSubtitleEl.removeAttribute("title");
+    renderHeroCover(null);
+    analysisGenreEl.textContent = "GENRE —";
+    genreBadgeEl.dataset.active = "false";
+  } else if (isTrackMatched) {
+    const trackTitle = currentTrackSnapshot.title.trim();
+    const trackArtist =
+      typeof currentTrackSnapshot.artist === "string" &&
+      currentTrackSnapshot.artist.trim()
+        ? currentTrackSnapshot.artist.trim()
+        : "Unbekannter Artist";
+    const attempts =
+      typeof currentTrackSnapshot.scanAttempts === "number"
+        ? Math.max(1, currentTrackSnapshot.scanAttempts)
+        : 1;
+    const maxAttempts =
+      typeof currentTrackSnapshot.maxScanAttempts === "number"
+        ? currentTrackSnapshot.maxScanAttempts
+        : 3;
+
+    heroTitleEl.textContent = trackTitle;
+    heroTitleEl.setAttribute("title", trackTitle);
+
+    if (currentTrackSnapshot.isProvisional && currentTrackSnapshot.canUpgrade) {
+      const subText = `${trackArtist} · Vorläufig (Suche ${attempts}/${maxAttempts}…)`;
+      heroSubtitleEl.textContent = subText;
+      heroSubtitleEl.setAttribute(
+        "title",
+        `${trackArtist} — Vorläufiger Tab-Titel-Treffer, Audio-Fingerprint-Suche läuft (${attempts}/${maxAttempts})`
+      );
+    } else if (currentTrackSnapshot.source === "tab_title") {
+      heroSubtitleEl.textContent = `${trackArtist} · via Tab-Titel`;
+      heroSubtitleEl.setAttribute("title", `${trackArtist} — via Tab-Titel`);
+    } else {
+      heroSubtitleEl.textContent = trackArtist;
+      heroSubtitleEl.setAttribute(
+        "title",
+        `${trackArtist} — Erkannt via Audio-Fingerprint`
+      );
+    }
+
+    renderHeroCover(currentTrackSnapshot.coverUrl);
+
+    if (
+      typeof currentTrackSnapshot.genre === "string" &&
+      currentTrackSnapshot.genre.trim()
+    ) {
+      analysisGenreEl.textContent = currentTrackSnapshot.genre
+        .trim()
+        .toUpperCase();
+      genreBadgeEl.dataset.active = "true";
+    } else {
+      analysisGenreEl.textContent = "GENRE —";
+      genreBadgeEl.dataset.active = "false";
+    }
   } else {
     heroTitleEl.textContent = "LIVE AUDIO STREAM";
-    const tabPrefix =
-      typeof effectiveTabId === "number"
-        ? `Tab #${effectiveTabId}`
-        : "Aktiver Tab";
-    heroSubtitleEl.textContent =
-      studioState === "buffering"
-        ? `${tabPrefix} · Puffert Analyse-Fenster`
-        : `${tabPrefix} · Echtzeit-Analyse`;
+    heroTitleEl.removeAttribute("title");
+    renderHeroCover(null);
+    analysisGenreEl.textContent = "GENRE —";
+    genreBadgeEl.dataset.active = "false";
+
+    const attempts =
+      typeof currentTrackSnapshot?.scanAttempts === "number"
+        ? currentTrackSnapshot.scanAttempts
+        : 0;
+    const maxAttempts =
+      typeof currentTrackSnapshot?.maxScanAttempts === "number"
+        ? currentTrackSnapshot.maxScanAttempts
+        : 3;
+    const isInitialTrackBuffering =
+      isCapturing &&
+      (currentTrackSnapshot?.state === TRACK_STATES.BUFFERING ||
+        currentTrackSnapshot?.state === TRACK_STATES.IDLE);
+
+    if (studioState === "silent") {
+      heroSubtitleEl.textContent = displayTabTitle;
+      heroSubtitleEl.setAttribute("title", displayTabTitle);
+    } else if (
+      isScanning ||
+      (currentTrackSnapshot?.canUpgrade && attempts > 0)
+    ) {
+      const shownAttempt = Math.max(1, attempts);
+      heroSubtitleEl.textContent = `Suche läuft… (${shownAttempt}/${maxAttempts}) · ${displayTabTitle}`;
+      heroSubtitleEl.setAttribute(
+        "title",
+        `Track-Suche (${shownAttempt}/${maxAttempts}) — ${displayTabTitle}`
+      );
+    } else if (isInitialTrackBuffering) {
+      heroSubtitleEl.textContent = `Track-Suche startet… · ${displayTabTitle}`;
+      heroSubtitleEl.setAttribute(
+        "title",
+        `Audio-Puffer wird für Track-Suche gefüllt — ${displayTabTitle}`
+      );
+    } else {
+      heroSubtitleEl.textContent = displayTabTitle;
+      heroSubtitleEl.setAttribute("title", displayTabTitle);
+    }
   }
 
   // BPM + Beat Pulse
@@ -665,6 +846,15 @@ function renderAnalysisState(snapshot) {
   renderStudioUi();
 }
 
+function renderTrackState(snapshot) {
+  failedCoverUrl = null;
+  currentTrackSnapshot =
+    snapshot && typeof snapshot === "object"
+      ? snapshot
+      : { state: TRACK_STATES.IDLE };
+  renderStudioUi();
+}
+
 function requestTabStreamId(tabId) {
   return new Promise((resolve, reject) => {
     const options = typeof tabId === "number" ? { targetTabId: tabId } : {};
@@ -684,20 +874,83 @@ function requestTabStreamId(tabId) {
   });
 }
 
-async function runStartCapture(streamIdPromise, tabId) {
-  renderCaptureState({ state: CAPTURE_STATES.STARTING, tabId });
+async function readActiveTabInfo() {
+  let foundId = null;
+  let foundTitle = null;
+
+  for (const queryOpts of [
+    { active: true, lastFocusedWindow: true },
+    { active: true, currentWindow: true },
+  ]) {
+    try {
+      const [tab] = await chrome.tabs.query(queryOpts);
+      const tabId = typeof tab?.id === "number" ? tab.id : null;
+      const tabTitle =
+        typeof tab?.title === "string" && tab.title.trim()
+          ? tab.title.replace(/\s+/g, " ").trim().slice(0, 300)
+          : null;
+      if (tabId !== null && foundId === null) {
+        foundId = tabId;
+      }
+      if (tabId !== null && tabTitle) {
+        foundId = tabId;
+        foundTitle = tabTitle;
+        break;
+      }
+      if (tabTitle && !foundTitle) {
+        foundTitle = tabTitle;
+      }
+    } catch {
+      // Best-effort lookup under activeTab
+    }
+  }
+
+  if (!foundTitle && typeof foundId === "number") {
+    try {
+      const tab = await chrome.tabs.get(foundId);
+      if (typeof tab?.title === "string" && tab.title.trim()) {
+        foundTitle = tab.title.replace(/\s+/g, " ").trim().slice(0, 300);
+      }
+    } catch {
+      // Tab title may be unavailable on restricted browser pages
+    }
+  }
+
+  return { tabId: foundId, tabTitle: foundTitle };
+}
+
+async function runStartCapture(streamIdPromise, tabId, tabTitle) {
+  let resolvedTabId = tabId;
+  let resolvedTabTitle = tabTitle;
+  if (!resolvedTabTitle) {
+    const fresh = await readActiveTabInfo();
+    if (typeof resolvedTabId !== "number" && typeof fresh.tabId === "number") {
+      resolvedTabId = fresh.tabId;
+    }
+    if (fresh.tabTitle) {
+      resolvedTabTitle = fresh.tabTitle;
+      activeTabTitle = fresh.tabTitle;
+    }
+  }
+
+  renderCaptureState({
+    state: CAPTURE_STATES.STARTING,
+    tabId: resolvedTabId,
+    tabTitle: resolvedTabTitle,
+  });
   try {
     const streamId = await streamIdPromise;
     const snapshot = await chrome.runtime.sendMessage({
       type: MSG_TYPES.START_CAPTURE,
       streamId,
-      tabId,
+      tabId: resolvedTabId,
+      tabTitle: resolvedTabTitle,
     });
     renderCaptureState(snapshot);
   } catch (err) {
     renderCaptureState({
       state: CAPTURE_STATES.ERROR,
-      tabId,
+      tabId: resolvedTabId,
       error: err?.message || "Tab-Capture konnte nicht gestartet werden.",
     });
   }
@@ -726,7 +979,48 @@ function handleCaptureToggleClick() {
 
   // Call getMediaStreamId synchronously inside the click event so the user gesture stays valid.
   const streamIdPromise = requestTabStreamId(activeTabId);
-  void runStartCapture(streamIdPromise, activeTabId);
+  void runStartCapture(streamIdPromise, activeTabId, activeTabTitle);
+}
+
+async function handleIdentifyClick() {
+  if (currentCaptureSnapshot?.state !== CAPTURE_STATES.CAPTURING) {
+    return;
+  }
+  identifyBtnEl.disabled = true;
+  identifyBtnEl.dataset.scanning = "true";
+  try {
+    const fresh = await readActiveTabInfo();
+    if (
+      fresh.tabTitle &&
+      fresh.tabTitle !== currentCaptureSnapshot?.tabTitle
+    ) {
+      activeTabTitle = fresh.tabTitle;
+      currentCaptureSnapshot = {
+        ...currentCaptureSnapshot,
+        tabTitle: fresh.tabTitle,
+      };
+      try {
+        await chrome.runtime.sendMessage({
+          type: MSG_TYPES.UPDATE_TAB_TITLE,
+          tabId: fresh.tabId ?? activeTabId,
+          tabTitle: fresh.tabTitle,
+        });
+      } catch {
+        // Best-effort title sync before force scan
+      }
+    }
+    const res = await chrome.runtime.sendMessage({
+      type: MSG_TYPES.IDENTIFY_TRACK,
+      force: true,
+    });
+    if (res?.ok && res.snapshot && typeof res.snapshot === "object") {
+      renderTrackState(res.snapshot);
+    }
+  } catch {
+    // Non-fatal; finally block restores button state
+  } finally {
+    renderStudioUi();
+  }
 }
 
 async function runLiveCheck() {
@@ -765,6 +1059,9 @@ async function init() {
   });
 
   captureToggleBtnEl.addEventListener("click", handleCaptureToggleClick);
+  identifyBtnEl.addEventListener("click", () => {
+    void handleIdentifyClick();
+  });
   window.addEventListener("pagehide", disconnectVuPort);
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -780,18 +1077,17 @@ async function init() {
     if (changes[STORAGE_KEYS.ANALYSIS_STATE]?.newValue) {
       renderAnalysisState(changes[STORAGE_KEYS.ANALYSIS_STATE].newValue);
     }
+    if (changes[STORAGE_KEYS.TRACK_STATE]?.newValue) {
+      renderTrackState(changes[STORAGE_KEYS.TRACK_STATE].newValue);
+    }
   });
 
-  try {
-    const [tab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    if (typeof tab?.id === "number") {
-      activeTabId = tab.id;
-    }
-  } catch {
-    // Active tab lookup is best-effort; getMediaStreamId({}) still falls back to current tab.
+  const tabInfo = await readActiveTabInfo();
+  if (typeof tabInfo.tabId === "number") {
+    activeTabId = tabInfo.tabId;
+  }
+  if (tabInfo.tabTitle) {
+    activeTabTitle = tabInfo.tabTitle;
   }
 
   try {
@@ -805,6 +1101,25 @@ async function init() {
     currentCaptureSnapshot = { state: CAPTURE_STATES.IDLE };
   }
 
+  if (
+    currentCaptureSnapshot?.state === CAPTURE_STATES.CAPTURING &&
+    activeTabTitle &&
+    activeTabTitle !== currentCaptureSnapshot?.tabTitle &&
+    (currentCaptureSnapshot?.tabId == null ||
+      (typeof activeTabId === "number" &&
+        currentCaptureSnapshot.tabId === activeTabId))
+  ) {
+    currentCaptureSnapshot = {
+      ...currentCaptureSnapshot,
+      tabTitle: activeTabTitle,
+    };
+    void chrome.runtime.sendMessage({
+      type: MSG_TYPES.UPDATE_TAB_TITLE,
+      tabId: activeTabId,
+      tabTitle: activeTabTitle,
+    });
+  }
+
   try {
     const analysisSnapshot = await chrome.runtime.sendMessage({
       type: MSG_TYPES.GET_ANALYSIS_STATE,
@@ -814,6 +1129,17 @@ async function init() {
     }
   } catch {
     currentAnalysisSnapshot = { state: ANALYSIS_STATES.IDLE };
+  }
+
+  try {
+    const trackSnapshot = await chrome.runtime.sendMessage({
+      type: MSG_TYPES.GET_TRACK_STATE,
+    });
+    if (trackSnapshot && typeof trackSnapshot.state === "string") {
+      currentTrackSnapshot = trackSnapshot;
+    }
+  } catch {
+    currentTrackSnapshot = { state: TRACK_STATES.IDLE };
   }
 
   renderStudioUi();

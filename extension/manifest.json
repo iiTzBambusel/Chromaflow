@@ -6,7 +6,8 @@
   "permissions": [
     "tabCapture",
     "offscreen",
-    "storage"
+    "storage",
+    "activeTab"
   ],
   "host_permissions": [
     "http://localhost:8000/*"

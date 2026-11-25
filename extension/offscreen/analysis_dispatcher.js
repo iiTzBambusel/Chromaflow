@@ -507,6 +507,11 @@ export function createAnalysisDispatcher({
         typeof data.bpm_confidence === "number" ? data.bpm_confidence : 0,
       duration: data.duration,
       sampleRate: data.sample_rate,
+      regimeEpoch:
+        typeof data.regime_epoch === "number" &&
+        Number.isFinite(data.regime_epoch)
+          ? data.regime_epoch
+          : 0,
       bufferedSec: buffer.durationSec,
       chunksSent,
       retryCount: 0,
@@ -528,6 +533,7 @@ export function createAnalysisDispatcher({
         bpmConfidence: snapshot.bpmConfidence,
         duration: snapshot.duration,
         sampleRate: snapshot.sampleRate,
+        regimeEpoch: snapshot.regimeEpoch,
       };
     } else if (data.status === ANALYSIS_STATES.SILENT) {
       lastGoodResult = null;
