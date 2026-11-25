@@ -18,6 +18,20 @@ Ausgearbeitete Produkt-, UX- und Technik-Ideen abseits der verbindlichen Phasen-
   - **Asset-Pipeline:** Gewählten Favoriten als sauberes Master-SVG (`extension/icons/logo.svg`) umsetzen und per kleinem, reproduzierbarem Playwright-/Chromium-Skript exakt als `16/48/128`-PNGs exportieren (keine neuen Pakete oder Plugins nötig).
 - **Architektur- & Security-Hinweise:** 100 % MV3-CSP-konform (nur lokale Assets, keine neuen Manifest-Permissions); PNG-Header (`IHDR`) und exakte Abmessungen bleiben automatisch über [test_manifest.py](../tests/extension/test_manifest.py) abgesichert.
 
+### IDEA-03: Self-Hosted Docker-Backend, Cloudflare Tunnel & API-Key-Schutz
+- **Status:** `Ausgearbeitet`
+- **Priorität:** `Mittel`
+- **Bezug:** `Phase 5 / Etappe 5.2 (Deployment & Remote-Betrieb)` *(nach Abschluss von Etappe 5.1)*
+- **Problem & Zielbild:** Das Backend soll später als Docker-Container auf dem eigenen Homeserver laufen, sodass du und deine Freunde ohne eigenes Python-/WSL2-Setup per Chromaflow-Extension darauf zugreifen können — zu `0 €` Zusatzkosten (kostenlose HTTPS-Subdomain z. B. über DigitalPlat + Cloudflare Free DNS & Cloudflare Tunnel), ohne offene Ports im Heimrouter und geschützt gegen unbefugte Fremdanfragen.
+- **Abgestimmter Ansatz:**
+  - **Server & Docker:** Produktionsreifes `Dockerfile` (Non-Root-User, `CHROMAFLOW_RELOAD=false`, `HEALTHCHECK`, optional deaktivierbares `/docs`/`/openapi.json`) und `docker-compose.yml` inkl. optionalem `cloudflared`-Sidecar-Profil (`CLOUDFLARE_TUNNEL_TOKEN` via `.env`, 0 offene Router-Ports), konfigurierbaren Mehrbenutzer-Limits (`CHROMAFLOW_MAX_CONCURRENT_ANALYSES`, `CHROMAFLOW_MAX_SESSIONS`, CPU-/RAM-Caps) sowie Schritt-für-Schritt-Setup-Doku für kostenlose HTTPS-Subdomain + Cloudflare Tunnel.
+  - **API-Key-Schutz (`X-Chromaflow-Token`):** Gemeinsamer starker Shared-API-Key via `CHROMAFLOW_API_KEY` (im lokalen Dev-Modus ohne Env-Var weiterhin optional/aus). Wenn gesetzt, verlangen alle `/api/*`-Endpunkte (`/api/analyze`, `/api/identify`, `/api/cover/{cover_id}`, `/api/sessions/{session_id}`) den Header `X-Chromaflow-Token` (geprüft per `secrets.compare_digest()`, sonst `HTTP 401`); `GET /health` bleibt für den lokalen Docker-`HEALTHCHECK` ohne sensible Details frei (bzw. optional mit Auth-Prüfendpunkt).
+  - **Extension-UX (Zahnrad-Button & Options-Seite):** Kompakter Zahnrad-Button (`⚙`) im Popup-Header direkt neben dem Health-Reload (`↻`), der per `chrome.runtime.openOptionsPage()` eine eigene Options-Seite (`extension/options.html` / `options.js` im Dark-Studio-Design aus [STYLEGUIDE.md](STYLEGUIDE.md)) öffnet — mit umschaltbaren Verbindungsprofilen (*Lokal (WSL2)* vs. *Homeserver (Remote)*), Passwortfeld für `X-Chromaflow-Token`, *„Verbindung & Key testen“* und *„Auf Lokal zurücksetzen“*.
+- **Architektur- & Security-Hinweise:**
+  - **Least-Privilege (`optional_host_permissions`):** Standard-`host_permissions` in [manifest.json](../extension/manifest.json) bleiben auf `http://localhost:8000/*`; externe Remote-Hosts erzwingen strikt `https://` und werden erst beim Speichern gezielt über `optional_host_permissions: ["https://*/*"]` + `chrome.permissions.request({ origins: ["https://<host>/*"] })` freigeschaltet.
+  - **Key-Hygiene & authentifizierte Cover:** Der API-Key liegt ausschließlich in `chrome.storage.local` (niemals in `chrome.storage.sync` oder URL-Query-Parametern). Da `<img>`-Tags keine Custom-Header senden können, lädt [popup.js](../extension/popup.js) geschützte Cover-Thumbnails per `fetch(..., { headers: { "X-Chromaflow-Token": ... } })` → `Blob` → `URL.createObjectURL(...)` inkl. sauberem `URL.revokeObjectURL(...)`-Cleanup.
+  - **Dynamische Backend-URL:** Alle Extension-Kontexte ([background.js](../extension/background.js), [offscreen.js](../extension/offscreen.js), [analysis_dispatcher.js](../extension/offscreen/analysis_dispatcher.js), [track_recognizer.js](../extension/offscreen/track_recognizer.js), [popup.js](../extension/popup.js)) beziehen URL & Key zentral mit Fallback auf `http://localhost:8000` (inkl. dynamischer `validateCoverProxyUrl`-Prüfung und [SECURITY.md](SECURITY.md)-Anbindung).
+
 ---
 
 ## Someday / Maybe
