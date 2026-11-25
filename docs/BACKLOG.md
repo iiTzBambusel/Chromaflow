@@ -36,7 +36,19 @@ Ausgearbeitete Produkt-, UX- und Technik-Ideen abseits der verbindlichen Phasen-
 
 ## Someday / Maybe
 
-*(Ideen für spätere Phasen ohne festen Umsetzungszeitpunkt landen hier.)*
+### IDEA-04: Cross-Platform Desktop-Tray-App (Windows & Linux)
+- **Status:** `Someday / Maybe`
+- **Priorität:** `Niedrig`
+- **Bezug:** `Unabhängig nach v1.0-Release` *(baut auf `IDEA-03` Remote-Backend & API-Key auf)*
+- **Problem & Zielbild:** Chromaflow soll perspektivisch auch außerhalb des Browsers funktionieren (z. B. für Spotify Desktop, VLC, Spiele oder DJ-Software) über eine leichtgewichtige Desktop-App, die inaktiv im System-Tray (Taskleiste) wartet und erst bei Klick auf Capture Audio abgreift — gegen exakt dasselbe FastAPI-Backend.
+- **Abgestimmter Ansatz:**
+  - **Plattform & Stack:** Cross-Platform für **Windows & Linux** bevorzugt mit **Tauri (Rust + Webview)** — native Tray-Integration, kleines Binary und weitgehende Wiederverwendung des bestehenden Studio-UIs ([STYLEGUIDE.md](STYLEGUIDE.md), Camelot- & VU-Meter-Logik, lokale Fonts).
+  - **System-Audio-Abgriff:** Dynamisch bis `96 kHz` per **WASAPI Loopback** (Windows, perspektivisch App-/Prozess-isoliert) bzw. **PipeWire/PulseAudio-Monitor** (Linux), inkl. Resampling auf `22.05 kHz` + WAV-Streaming an das bestehende Backend.
+  - **Metadaten-Fallback:** Optionaler Titel-Abgriff via **Windows SMTC** bzw. **Linux MPRIS (D-Bus)** als Äquivalent zum Browser-`tab_title`.
+  - **Repo-Strategie:** Bewusst noch offen — wird erst beim Projektstart entschieden (entweder isolierter Ordner `desktop/` im Monorepo für synchronen API-Vertrag oder separates Repo `chromaflow-desktop` für getrennte Windows-/Linux-Releases).
+- **Architektur- & Security-Hinweise:**
+  - 100 % kompatibel zum bestehenden Backend-Vertrag (`/api/analyze`, `/api/identify`, `/api/cover/{id}`, `DELETE /api/sessions/{id}`, `GET /health`).
+  - Native Desktop-Clients senden keinen Browser-`Origin`-Header — im Remote-Betrieb schützt daher derselbe `X-Chromaflow-Token`-API-Key über HTTPS aus **`IDEA-03`** (Key lokal sicher gespeichert, niemals in der URL; siehe [SECURITY.md](SECURITY.md)).
 
 ---
 
