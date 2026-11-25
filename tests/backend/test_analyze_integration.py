@@ -129,6 +129,7 @@ class TestAnalyzeEndpointIntegration:
             "bpm_confidence",
             "sample_rate",
             "session_id",
+            "regime_epoch",
         }
         assert data["status"] == "ok"
         assert data["key"] == "A Minor"
@@ -341,5 +342,6 @@ class TestAnalyzeEndpointIntegration:
             "bpm_confidence",
             "sample_rate",
             "session_id",
+            "regime_epoch",
         ):
             assert field in props

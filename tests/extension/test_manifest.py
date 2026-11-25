@@ -28,6 +28,7 @@ AUDIO_GRAPH_JS_PATH = EXTENSION_DIR / "offscreen" / "audio_graph.js"
 PCM_WORKLET_JS_PATH = EXTENSION_DIR / "offscreen" / "pcm_worklet.js"
 PCM_BUFFER_JS_PATH = EXTENSION_DIR / "offscreen" / "pcm_buffer.js"
 DISPATCHER_JS_PATH = EXTENSION_DIR / "offscreen" / "analysis_dispatcher.js"
+TRACK_RECOGNIZER_JS_PATH = EXTENSION_DIR / "offscreen" / "track_recognizer.js"
 
 
 class _PopupHtmlInspector(HTMLParser):
@@ -123,7 +124,8 @@ def test_manifest_v3_structure_and_minimal_permissions() -> None:
     assert manifest["name"] == "Chromaflow"
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
 
-    assert set(manifest["permissions"]) == {"tabCapture", "offscreen", "storage"}
+    assert set(manifest["permissions"]) == {"tabCapture", "offscreen", "storage", "activeTab"}
+    assert "tabs" not in manifest["permissions"]
     assert manifest["host_permissions"] == ["http://localhost:8000/*"]
 
     assert manifest["background"] == {
@@ -418,3 +420,34 @@ def test_camelot_vu_meter_and_port_security_contracts() -> None:
     assert "chrome.runtime.connect" in popup_src
     assert "chrome.runtime.lastError" in popup_src
     assert "document.createElement" in popup_src
+
+
+def test_track_recognition_and_cover_proxy_contracts() -> None:
+    """Verify track_recognizer.js, identify/cover config constants, and /api/identify contract."""
+    assert TRACK_RECOGNIZER_JS_PATH.is_file(), "Missing extension/offscreen/track_recognizer.js."
+
+    config_src = CONFIG_JS_PATH.read_text(encoding="utf-8")
+    base_url = _extract_js_const(config_src, "BACKEND_BASE_URL")
+    identify_ep = _extract_js_const(config_src, "IDENTIFY_ENDPOINT").replace(
+        "${BACKEND_BASE_URL}", base_url
+    )
+    cover_ep = _extract_js_const(config_src, "COVER_ENDPOINT").replace(
+        "${BACKEND_BASE_URL}", base_url
+    )
+    assert identify_ep == "http://localhost:8000/api/identify"
+    assert cover_ep == "http://localhost:8000/api/cover"
+
+    recognizer_src = TRACK_RECOGNIZER_JS_PATH.read_text(encoding="utf-8")
+    assert "validateCoverProxyUrl" in recognizer_src
+    assert "AbortController" in recognizer_src
+
+    client = TestClient(app)
+    ext_origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    resp = client.post(
+        "/api/identify",
+        json={"session_id": "manifest-check-session", "tab_title": "Test"},
+        headers={"Origin": ext_origin},
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == ext_origin
+    assert resp.json()["status"] == "buffering"

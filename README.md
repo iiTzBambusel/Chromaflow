@@ -28,6 +28,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 - [Konzept 08: AudioWorklet PCM-Abgriff, Sliding-Window-Ringpuffer & Streaming-Dispatcher](docs/concepts/08_audio_worklet_ring_buffer_dispatcher.md) – `AudioWorkletNode` mit `GainNode(0)`, dynamischer `5 s`-Ringpuffer, Anti-Aliasing-Resampling (`OfflineAudioContext` -> `22.05 kHz`), RIFF/WAVE-Encoding, UUID-Sessions und Backoff-Reconnect.
 - [Konzept 09: Cyberpunk Studio UI, Zweikanal-State-Management, VU-Telemetrie & Camelot-Wheel](docs/concepts/09_popup_ui_state_and_vu_telemetry.md) – Storage vs. `chrome.runtime.connect`-Port (`0 %` Hintergrund-CPU), dBFS/24-Segment-VU-Meter, Camelot Wheel (`1A`–`12B`) + `±3 %` BPM, lokale OFL-WOFF2-Fonts und XSS-/Motion-Schutz.
 - [Konzept 10: Live-Audio-Optimierung (Overlap-Discard-Resampling, HPSS, `chroma_cqt` & Session-Smoothing)](docs/concepts/10_live_audio_hpss_cqt_smoothing_and_resampling.md) – Nahtloses `gcd`-Overlap-Discard-Resampling (`96 -> 22.05 kHz`), harmonisch-perkussive Trennung (HPSS) + `chroma_cqt`, Confidence-Kalibrierung und zustandsbehafteter `StreamSmoother` mit Oktav-Lock & Hysterese.
+- [Konzept 11: Akustisches Fingerprinting, Upgrade-State-Machine & SSRF-freier Cover-Proxy](docs/concepts/11_audio_fingerprinting_metadata_and_cover_proxy.md) – Constellation Maps (`shazamio`), 3-Versuche-Upgrade-State-Machine mit iTunes-Fallback/Enrichment, False-Positive-Schutz und SSRF-gehärteter `/api/cover/{cover_id}`-Proxy.
 
 ---
 
@@ -36,7 +37,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 ### 1. Abhängigkeiten installieren
 In WSL2 (Ubuntu):
 ```bash
-pip install fastapi uvicorn httpx pytest numpy python-multipart librosa scipy playwright --break-system-packages
+pip install fastapi uvicorn httpx pytest numpy python-multipart librosa scipy playwright shazamio --break-system-packages
 python3 -m playwright install chromium
 sudo env HOME="$HOME" python3 -m playwright install-deps chromium
 ```
@@ -73,8 +74,10 @@ pytest -v tests/extension
 | Methode | Pfad | Beschreibung | Beispiel-Antwort |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Server-Status und Healthcheck | `{"status": "ok", "service": "chromaflow-backend"}` |
-| `POST` | `/api/analyze` | Tonart- & Tempoanalyse von WAV-Chunks (Multipart oder Raw-Bytes; optional `?session_id=<id>&reset=false` für 10s-Ringpuffer) | `{"status": "ok", "bpm": 128.21, "key": "A Minor", "confidence": 0.7412, "duration": 5.0, "key_confidence": 0.7287, "bpm_confidence": 0.7537, "sample_rate": 44100, "session_id": null}` |
-| `DELETE` | `/api/sessions/{session_id}` | Löscht den Ringpuffer einer aktiven Streaming-Session | `{"status": "cleared", "session_id": "tab-1"}` |
+| `POST` | `/api/analyze` | Tonart- & Tempoanalyse von WAV-Chunks (Multipart oder Raw-Bytes; optional `?session_id=<id>&reset=false` für 10s-Ringpuffer) | `{"status": "ok", "bpm": 128.21, "key": "A Minor", "confidence": 0.7412, "duration": 5.0, "key_confidence": 0.7287, "bpm_confidence": 0.7537, "sample_rate": 44100, "session_id": null, "regime_epoch": 0}` |
+| `POST` | `/api/identify` | Hybride Track-Erkennung (`shazamio` + iTunes-Fallback/Enrichment) auf dem aktiven Session-Ringpuffer | `{"status": "matched", "source": "fingerprint", "title": "Midnight City", "artist": "M83", "genre": "Synthpop", "cover_url": "/api/cover/...", "is_provisional": false, "can_upgrade": false, "scan_attempts": 1, "max_scan_attempts": 3, "session_id": "..."}` |
+| `GET` | `/api/cover/{cover_id}` | SSRF-freier, lokal gecachter Album-Cover-Proxy (nur validierte HTTPS-Allowlist-Hosts & Magic-Byte-geprüftes JPEG/PNG/WebP) | Binäre Bilddaten (`image/jpeg`, `image/png`, `image/webp`) |
+| `DELETE` | `/api/sessions/{session_id}` | Löscht Ringpuffer und Track-Erkennungszustand einer aktiven Streaming-Session | `{"status": "cleared", "session_id": "tab-1"}` |
 
 ---
 
@@ -91,5 +94,5 @@ Die Manifest-V3-Erweiterung liegt ohne Build-Schritt unter [`extension/`](extens
 4. Öffne das Chromaflow-Popup in der Toolbar auf einem Tab mit Audio (z. B. YouTube oder SoundCloud):
    - **Toolbar-Badge:** `LIVE` (neon-magenta = aktives Tab-Audio-Capture), sonst Health-Status: `OK` (grün = Backend erreichbar), `OFF` (rot = Backend offline/Timeout), `ERR` (orange = falscher Server/Vertragsfehler).
    - **Header & Einklappbarer Diagnose-Drawer (`380 × max 580 px`):** Kompakte Studio-Oberfläche im **Cyberpunk / Dark Studio Telemetry**-Look ([STYLEGUIDE.md](docs/STYLEGUIDE.md)) mit lokal gebündelten WOFF2-Fonts (`Space Grotesk` & `JetBrains Mono`). Klick auf die Status-Pill (`ONLINE · XXms` / `OFFLINE` / `ERROR`) klappt Detaildaten (`Endpunkt`, `Service`, `Latenz`, `Letzter Check`) auf oder zu; bei `OFFLINE`/`ERROR` öffnet sich der Drawer automatisch mit WSL2-Starthinweis.
-   - **Track-Hero & Camelot-Matching-Brücke:** Zeigt `LIVE AUDIO STREAM` mit Tab-Quelle, ganzzahlig gerundeten **BPM** samt `--beat-duration`-Beat-Puls (`prefers-reduced-motion`-konform), **Tonart + Camelot-Code** (`1A`–`12B`, z. B. `A Minor · 8A`), Konfidenz-Balken samt `Key/BPM`-Tooltip sowie harmonisch kompatible Camelot-Nachbarn (`-1`, identisch, `+1`, Paralleltonart) inklusive `±3 %`-BPM-Korridor als Brücke zu Phase 4.
+   - **Track-Hero & Camelot-Matching-Brücke:** Zeigt erkannte **Songtitel, Artist, Genre-Badge und lokal geproxtes Cover-Art** (`shazamio`-Audio-Fingerprinting mit iTunes-Fallback/Enrichment, bis zu 3 automatische Suchversuche bei ruhigen Intros + manuellem Re-Scan) bzw. den lesbaren Tab-Titel (**IDEA-01** via `activeTab`), ganzzahlig gerundete **BPM** samt `--beat-duration`-Beat-Puls (`prefers-reduced-motion`-konform), **Tonart + Camelot-Code** (`1A`–`12B`, z. B. `A Minor · 8A`), Konfidenz-Balken samt `Key/BPM`-Tooltip sowie harmonisch kompatible Camelot-Nachbarn (`-1`, identisch, `+1`, Paralleltonart) inklusive `±3 %`-BPM-Korridor als Brücke zu Phase 4.2.
    - **Tab-Audio Capture & Live-VU-Meter:** Ein `24`-Segment-LED-VU-Meter (`-48..0 dBFS` in Cyan/Magenta/Yellow mit Peak-Hold) bezieht die Live-RMS-Werte über einen `chrome.runtime.connect`-Port direkt vom Offscreen-Graph – **nur solange das Popup geöffnet ist** (`0 %` Extra-CPU im Hintergrund). Ein Klick auf `[ REC TAB AUDIO ]` / `[ STOP CAPTURE ]` startet bzw. beendet das hörbare Audio-Passthrough sowie das `1.5 s`-Streaming (nahtloses Overlap-Discard-Resampling auf `22.05 kHz` via `AudioWorkletNode`, `OfflineAudioContext` und `crypto.randomUUID()`-Session an `POST /api/analyze` mit HPSS/`chroma_cqt`, kalibrierter Konfidenz und `StreamSmoother`).

@@ -395,10 +395,13 @@ def test_extension_e2e_offscreen_lifecycle_reconciliation_and_capture_ui(
         assert page.locator("#capture-label").text_content() == "CAPTURING"
         assert (
             page.locator("#capture-telemetry").text_content()
-            == "48.0 kHz · 2 Ch · PASSTHROUGH ON · TAB #77"
+            == "48.0 kHz · 2 Ch · PASSTHROUGH ON"
         )
         assert page.locator("#hero-title").text_content() == "LIVE AUDIO STREAM"
-        assert "Tab #77" in (page.locator("#hero-subtitle").text_content() or "")
+        assert page.locator("#hero-subtitle").text_content() in (
+            "Track-Suche startet… · Chromaflow",
+            "Track-Suche startet… · AKTIVER TAB",
+        )
         assert page.locator("#capture-toggle-label").text_content() == "[ STOP CAPTURE ]"
         page.wait_for_function(
             "async () => (await chrome.action.getBadgeText({})) === 'LIVE'",
@@ -1680,3 +1683,325 @@ def test_extension_e2e_seamless_overlap_discard_resampling_96khz(
             )
         assert result["interiorRmsDiff"] < 0.02
         assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+
+
+def test_extension_e2e_track_recognition_cover_proxy_and_idea01_tab_title(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify IDEA-01 tab title, provisional search hint, Shazam upgrade, cover proxy <img>, and cleanup."""
+    if not _is_port_8000_free():
+        pytest.skip("Port 8000 is already occupied by an external process.")
+
+    import base64
+    from backend import main as main_module
+    from backend.metadata import CoverProxyCache, ShazamProvider, TrackRecognitionService
+
+    sample_png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    )
+    monkeypatch.setattr(
+        main_module,
+        "cover_proxy_cache",
+        CoverProxyCache(
+            transport=None,
+        ),
+    )
+
+    async def _fake_shazam(_wav: bytes) -> dict:
+        return {
+            "track": {
+                "title": "Midnight City",
+                "subtitle": "M83",
+                "genres": {"primary": "Synthpop"},
+                "images": {"coverarthq": "https://cdn.shazam.com/midnight.png"},
+            }
+        }
+
+    import httpx
+
+    fake_cover_cache = CoverProxyCache(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, content=sample_png, headers={"Content-Type": "image/png"})
+        )
+    )
+    fake_service = TrackRecognitionService(
+        shazam_provider=ShazamProvider(recognize_fn=_fake_shazam),
+        cover_cache=fake_cover_cache,
+    )
+    monkeypatch.setattr(main_module, "cover_proxy_cache", fake_cover_cache)
+    monkeypatch.setattr(main_module, "track_service", fake_service)
+
+    with _run_backend_on_port_8000():
+        with _open_extension_context(tmp_path) as (context, extension_id):
+            page = context.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            page.goto(f"chrome-extension://{extension_id}/popup.html")
+            page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
+                state="visible", timeout=10000
+            )
+
+            # 1. IDEA-01: readable original tabTitle in hero-subtitle, slim telemetry line
+            raw_tab_title = "M83 - Midnight City (Official Video) - YouTube"
+            page.evaluate(
+                """async (title) => {
+                    await chrome.storage.local.set({
+                        captureState: {
+                            state: 'capturing',
+                            tabId: 123,
+                            tabTitle: title,
+                            sampleRate: 96000,
+                            channelCount: 2,
+                            passthroughActive: true,
+                            startedAt: new Date().toISOString(),
+                            error: null,
+                            updatedAt: new Date().toISOString()
+                        },
+                        analysisState: {
+                            state: 'ok',
+                            bpm: 105,
+                            key: 'E Minor',
+                            confidence: 0.88,
+                            duration: 5.0,
+                            sampleRate: 22050
+                        },
+                        trackState: {
+                            state: 'buffering',
+                            canUpgrade: true,
+                            scanAttempts: 0,
+                            maxScanAttempts: 3,
+                            scanning: false
+                        }
+                    });
+                }""",
+                raw_tab_title,
+            )
+            page.wait_for_function(
+                "() => document.getElementById('hero-subtitle').textContent.includes('Track-Suche startet…') && document.getElementById('hero-subtitle').textContent.includes('M83 - Midnight City')",
+                timeout=10000,
+            )
+            assert page.locator("#capture-telemetry").text_content() == "96.0 kHz · 2 Ch · PASSTHROUGH ON"
+            assert not page.locator("#identify-btn").is_hidden()
+            assert "M83 - Midnight City" in (page.locator("#diag-tab-title-value").text_content() or "")
+
+            # 2. Provisional tab_title match shows transparent search hint (1/3)
+            page.evaluate(
+                """async () => {
+                    await chrome.storage.local.set({
+                        trackState: {
+                            state: 'matched',
+                            source: 'tab_title',
+                            title: 'Midnight City',
+                            artist: 'M83',
+                            genre: 'Electronic',
+                            coverUrl: null,
+                            isProvisional: true,
+                            canUpgrade: true,
+                            scanAttempts: 1,
+                            maxScanAttempts: 3,
+                            scanning: false
+                        }
+                    });
+                }"""
+            )
+            page.wait_for_function(
+                "() => document.getElementById('hero-subtitle').textContent.includes('Vorläufig (Suche 1/3…)')",
+                timeout=10000,
+            )
+            assert page.locator("#hero-title").text_content() == "Midnight City"
+            assert page.locator("#analysis-genre").text_content() == "ELECTRONIC"
+            assert page.locator("#genre-badge").get_attribute("data-active") == "true"
+
+            # 3. Live /api/identify + /api/cover/{id} through track_recognizer.js
+            rec_res = page.evaluate(
+                """async (title) => {
+                    const { createTrackRecognizer } = await import('./offscreen/track_recognizer.js');
+                    const sr = 22050;
+                    const total = sr * 5;
+                    const pcm = new Float32Array(total);
+                    for (let i = 0; i < total; i += 1) {
+                        pcm[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / sr);
+                    }
+                    // Build minimal 16-bit WAV
+                    const buf = new ArrayBuffer(44 + total * 2);
+                    const view = new DataView(buf);
+                    const writeStr = (off, s) => { for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i)); };
+                    writeStr(0, 'RIFF');
+                    view.setUint32(4, 36 + total * 2, true);
+                    writeStr(8, 'WAVEfmt ');
+                    view.setUint32(16, 16, true);
+                    view.setUint16(20, 1, true);
+                    view.setUint16(22, 1, true);
+                    view.setUint32(24, sr, true);
+                    view.setUint32(28, sr * 2, true);
+                    view.setUint16(32, 2, true);
+                    view.setUint16(34, 16, true);
+                    writeStr(36, 'data');
+                    view.setUint32(40, total * 2, true);
+                    for (let i = 0; i < total; i += 1) {
+                        view.setInt16(44 + i * 2, Math.round(pcm[i] * 32767), true);
+                    }
+                    await fetch('http://localhost:8000/api/analyze?session_id=e2e-track-41', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'audio/wav' },
+                        body: buf
+                    });
+
+                    const updates = [];
+                    const recognizer = createTrackRecognizer({
+                        sessionId: 'e2e-track-41',
+                        tabTitle: title,
+                        onUpdate: (snap) => updates.push(snap),
+                    });
+                    const snap = await recognizer.identifyNow({ force: true });
+                    // Immediate second force call hits backend 3s cooldown; recognizer must preserve matched state
+                    const cooldownSnap = await recognizer.identifyNow({ force: true });
+                    recognizer.stop();
+                    return { snap, cooldownSnap };
+                }""",
+                raw_tab_title,
+            )
+            assert rec_res["snap"]["state"] == "matched"
+            assert rec_res["snap"]["source"] == "fingerprint"
+            assert rec_res["snap"]["title"] == "Midnight City"
+            assert rec_res["snap"]["artist"] == "M83"
+            assert rec_res["snap"]["genre"] == "Synthpop"
+            assert rec_res["snap"]["coverUrl"].startswith("http://localhost:8000/api/cover/")
+            assert rec_res["cooldownSnap"]["state"] == "matched"
+            assert rec_res["cooldownSnap"]["title"] == "Midnight City"
+            assert rec_res["cooldownSnap"]["coverUrl"] == rec_res["snap"]["coverUrl"]
+
+            # 3b. Real MV3 message chain: TRACK_UPDATE -> background.js -> chrome.storage.local -> popup.js
+            track_update_res = page.evaluate(
+                """async (snapshot) => {
+                    return await chrome.runtime.sendMessage({
+                        target: 'background',
+                        type: 'chromaflow:track-update',
+                        tabId: 123,
+                        snapshot
+                    });
+                }""",
+                rec_res["cooldownSnap"],
+            )
+            assert track_update_res["ok"] is True
+            assert track_update_res.get("ignored") is not True
+
+            page.locator("#hero-cover-img").wait_for(state="visible", timeout=10000)
+            cover_layout = page.evaluate(
+                """() => {
+                    const img = document.getElementById('hero-cover-img');
+                    const svg = document.getElementById('hero-cover-svg');
+                    const slot = document.getElementById('hero-cover-slot');
+                    const imgRect = img ? img.getBoundingClientRect() : null;
+                    const slotRect = slot ? slot.getBoundingClientRect() : null;
+                    return {
+                        loaded: Boolean(img && img.complete && img.naturalWidth > 0),
+                        svgHiddenAttr: svg ? svg.hasAttribute('hidden') : false,
+                        svgDisplay: svg ? getComputedStyle(svg).display : null,
+                        imgTop: imgRect ? imgRect.top : null,
+                        slotTop: slotRect ? slotRect.top : null,
+                        imgWidth: imgRect ? imgRect.width : 0,
+                        imgHeight: imgRect ? imgRect.height : 0,
+                    };
+                }"""
+            )
+            assert cover_layout["loaded"] is True
+            assert cover_layout["svgHiddenAttr"] is True
+            assert cover_layout["svgDisplay"] == "none"
+            assert abs(cover_layout["imgTop"] - cover_layout["slotTop"]) <= 2
+            assert cover_layout["imgWidth"] >= 60
+            assert cover_layout["imgHeight"] >= 60
+            assert page.locator("#hero-title").text_content() == "Midnight City"
+            assert page.locator("#hero-subtitle").text_content() == "M83"
+            assert page.locator("#analysis-genre").text_content() == "SYNTHPOP"
+            assert "matched · fingerprint" in (page.locator("#diag-track-value").text_content() or "")
+
+            # 3c. Clicking #identify-btn when offscreen has no active session must re-enable cleanly via finally
+            page.locator("#identify-btn").click()
+            page.wait_for_function(
+                "() => { const btn = document.getElementById('identify-btn'); return !btn.disabled && btn.dataset.scanning === 'false'; }",
+                timeout=10000,
+            )
+
+            # 3d. Live UPDATE_TAB_TITLE updates captureState.tabTitle and #diag-tab-title-value
+            updated_title = "Daft Punk - Harder Better Faster Stronger - YouTube"
+            title_update_res = page.evaluate(
+                """async (newTitle) => {
+                    return await chrome.runtime.sendMessage({
+                        type: 'chromaflow:update-tab-title',
+                        tabId: 123,
+                        tabTitle: newTitle
+                    });
+                }""",
+                updated_title,
+            )
+            assert title_update_res["ok"] is True
+            page.wait_for_function(
+                "() => document.getElementById('diag-tab-title-value').textContent.includes('Harder Better Faster Stronger')",
+                timeout=10000,
+            )
+
+            # 3e. setTabTitle transition resets to buffering immediately and flushes after titleChangeDelayMs,
+            #     and a regimeEpoch jump inside the debounce window schedules a deferred retry instead of dropping.
+            transition_res = page.evaluate(
+                """async () => {
+                    const { createTrackRecognizer } = await import('./offscreen/track_recognizer.js');
+                    let identifyCalls = 0;
+                    const emitted = [];
+                    const recognizer = createTrackRecognizer({
+                        sessionId: 'e2e-transition',
+                        tabTitle: 'Old Artist - Old Track - YouTube',
+                        titleChangeDelayMs: 60,
+                        fetchImpl: async () => {
+                            identifyCalls += 1;
+                            return new Response(JSON.stringify({
+                                status: 'matched',
+                                source: 'fingerprint',
+                                title: 'New Track',
+                                artist: 'New Artist',
+                                genre: 'Electronic',
+                                cover_url: null,
+                                is_provisional: false,
+                                can_upgrade: false,
+                                scan_attempts: 1,
+                                max_scan_attempts: 3,
+                                next_retry_sec: null,
+                                cached: false,
+                                session_id: 'e2e-transition'
+                            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+                        },
+                        onUpdate: (snap) => emitted.push({ state: snap.state, title: snap.title }),
+                    });
+                    await recognizer.identifyNow({ force: true });
+                    recognizer.setTabTitle('New Artist - New Track - YouTube');
+                    const immediateState = recognizer.getState().lastSnapshot;
+                    await new Promise((r) => setTimeout(r, 150));
+                    const callsAfterFlush = identifyCalls;
+                    // Regime jump right after identify (within 10s debounce) must schedule retry, not drop
+                    recognizer.notifyAnalysis({ status: 'ok', duration: 6.0, regimeEpoch: 1 });
+                    const afterRegimeState = recognizer.getState().lastSnapshot;
+                    recognizer.stop();
+                    return { immediateState, callsAfterFlush, afterRegimeState, emittedCount: emitted.length };
+                }"""
+            )
+            assert transition_res["immediateState"]["state"] == "buffering"
+            assert transition_res["immediateState"]["title"] is None
+            assert transition_res["callsAfterFlush"] == 2
+            assert transition_res["emittedCount"] >= 4
+
+            # 4. Stop capture cleans up trackState, cover img, and tabTitle
+            page.evaluate(
+                "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
+            )
+            page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
+                state="visible", timeout=10000
+            )
+            assert page.locator("#hero-cover-img").count() == 0
+            assert page.evaluate(
+                "() => { const svg = document.getElementById('hero-cover-svg'); return !svg.hasAttribute('hidden') && getComputedStyle(svg).display !== 'none'; }"
+            ) is True
+            assert page.locator("#hero-title").text_content() == "BEREIT FÜR ANALYSE"
+            assert page.locator("#identify-btn").is_hidden()
+            assert page_errors == [], f"Unexpected extension page errors: {page_errors}"

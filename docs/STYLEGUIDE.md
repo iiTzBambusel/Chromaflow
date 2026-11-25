@@ -119,12 +119,11 @@ Manifest V3 verbietet externe CDN-Stylesheets und Remote-Fonts. Alle Webfonts li
 - **Badge-Priorität (Toolbar):** `LIVE` (während Capture läuft) überschreibt temporär das Health-Badge (`OK` / `OFF` / `ERR`).
 
 ### B. Track-Hero Card
-- **Ab Phase 4 (Track-Erkennung):** Echtes Cover-Art (`64×64px`), Songtitel, Artist, Genre-Badge (`--cyber-yellow`), Live-BPM (`--neon-magenta`, ganzzahlig gerundet + Beat-Puls), Live-Key + Camelot-Code (`--neon-cyan`, z. B. `A Minor · 8A`) sowie Konfidenz-Balken (`confidence`, Detail-Tooltip mit `Key: XX% · BPM: YY%`).
-- **In Etappe 2.4 (DSP-Telemetrie live):**
-  - Cover-Slot zeigt ein lokales, geometrisches Neon-Studio-SVG.
-  - Titel/Subtitel zeigen `LIVE AUDIO STREAM` + `Tab #<id> · Echtzeit-Analyse` (bzw. `BEREIT FÜR ANALYSE` im `IDLE`).
-  - BPM, Key + Camelot-Code und Konfidenz werden bereits 100 % live vom FastAPI-Backend gespeist.
-  - Genre-Badge bleibt bis Phase 4 dezent gedimmt (`GENRE · PHASE 4`).
+- **Ab Etappe 4.1 (Track-Erkennung + IDEA-01):**
+  - Cover-Slot zeigt dynamisch ein über den lokalen Backend-Proxy (`/api/cover/<id>`) geladenes Album-Cover (`64×64px`) mit automatischem Rückfall auf das geometrische Neon-Studio-SVG bei fehlendem Cover oder Ladefehler.
+  - Bei erkanntem Track: Songtitel + Re-Scan-Button (`#identify-btn`), Artist (bei vorläufigem Tab-Titel-Treffer mit transparentem Hinweis `Vorläufig (Suche X/3…)` bzw. `via Tab-Titel`), aktives Genre-Badge (`--cyber-yellow`) sowie Live-BPM (mit Beat-Puls), Key/Camelot-Code und Konfidenz-Balken.
+  - Solange noch kein Track erkannt wurde: `LIVE AUDIO STREAM`, im Subtitel der unveränderte Original-Tab-Titel mit CSS-Ellipsis und vollem Hover-Tooltip (während aktiver Suche `Suche läuft… (X/3) · <Tab-Titel>`, Fallback `AKTIVER TAB`; im `IDLE`: `BEREIT FÜR ANALYSE`).
+- **Capture-Telemetriezeile (IDEA-01):** Bleibt ohne `TAB #<id>`-Duplikat schlank (`96.0 kHz · 2 Ch · PASSTHROUGH ON`).
 
 ### C. Capture & Live-RMS Studio-VU-Meter
 - **Segmentierter LED-VU-Meter:** 20–24 vertikale Balken-Segmente mit Studio-RMS-Kalibrierung (`-54` bis `-6 dBFS`, `2 dB/Segment`: Basis `--neon-cyan` `-54..-28 dB` → Mid `--neon-magenta` ab `-26 dB` → Peak `--cyber-yellow` ab `-14 dB` Streaming-Loudness), gespeist über einen leichtgewichtigen `chrome.runtime.connect`-Port von `measureRms()` in [audio_graph.js](../extension/offscreen/audio_graph.js) — **nur solange das Popup geöffnet ist** (0 % Extra-CPU im Hintergrund).

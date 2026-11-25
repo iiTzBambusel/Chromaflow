@@ -133,9 +133,10 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 ### Phase 4: Track-Erkennung & Matching-Engine
 
-- [ ] **Etappe 4.1: Track-Erkennung & Metadaten-Anreicherung** *(ca. 45 Min.)*
-  - Erkennung bzw. Abruf von Songtitel, Artist, Cover-Art und Genre aus dem abgegriffenen Audio-Stream für die Track-Hero-Karte.
-  - Sicheres Caching und CSP-konforme Einbindung von Cover-Thumbnails.
+- [x] **Etappe 4.1: Track-Erkennung & Metadaten-Anreicherung** *(ca. 45 Min.)*
+  - Hybride Track-Erkennung aus dem aktiven Session-Ringpuffer (`POST /api/identify` mit `shazamio` primär + `iTunes Search API`-Fallback/Enrichment & False-Positive-Schutz in [backend/metadata/](../backend/metadata/)), inklusive 3-Versuche-Upgrade-State-Machine für ruhige Passagen, `regime_epoch`-Invalidierung ([smoother.py](../backend/dsp/smoother.py), [buffer.py](../backend/buffer.py)) und manuellem Re-Scan (`#identify-btn`).
+  - SSRF-freier, lokal gecachter Backend-Cover-Proxy (`GET /api/cover/{cover_id}` in [cover_proxy.py](../backend/metadata/cover_proxy.py) mit strikter HTTPS-Host-Allowlist & Magic-Byte-Prüfung) sowie entkoppelter Extension-Controller ([track_recognizer.js](../extension/offscreen/track_recognizer.js), [offscreen.js](../extension/offscreen.js), [background.js](../extension/background.js), [popup.js](../extension/popup.js)).
+  - Umsetzung von **IDEA-01** (lesbarer Original-Tab-Titel via `"activeTab"` im Hero-Subtitel, schlanke Capture-Telemetriezeile), automatisierte Tests ([test_metadata.py](../tests/backend/test_metadata.py), [test_manifest.py](../tests/extension/test_manifest.py), [test_e2e.py](../tests/extension/test_e2e.py)) und Konzept-Dokument [11_audio_fingerprinting_metadata_and_cover_proxy.md](concepts/11_audio_fingerprinting_metadata_and_cover_proxy.md).
 
 - [ ] **Etappe 4.2: Matching-Tracks-Engine & Plattform-Links** *(ca. 45 Min.)*
   - Empfehlung ähnlicher Tracks anhand von BPM, Key/Camelot-Kompatibilität und Genre.
