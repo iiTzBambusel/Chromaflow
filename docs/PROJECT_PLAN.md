@@ -147,26 +147,30 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 ### Phase 5: Finales Security-Hardening, Dokumentation & Release
 
 - [ ] **Etappe 5.1: Finale Dokumentation, Security-Hardening & Release-Check** *(ca. 35 Min.)*
-  - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
+  - Vollständige `README.md`, `CHANGELOG.md` (*Keep a Changelog*) sowie Installationsanleitung für Brave/Chromium und WSL2.
   - Finales Security-Hardening & Audit-Gate ([SECURITY.md](SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
-  - Automatisierte Release-Packaging-Pipeline (GitHub Actions für `chromaflow-extension-vX.Y.Z.zip` inkl. zielgruppenspezifischer Installations-README, `SHA256SUMS.txt` & strukturierter Release Notes).
-  - Finaler Testlauf aller Testsuiten.
+  - Profi-CI/CD & Release-Pipeline (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/release.yml` für SemVer-Versions-Sync-Check, `chromaflow-extension-chromium-vX.Y.Z.zip` inkl. `README_INSTALL.md`, `SHA256SUMS.txt` & kategorisierte Release Notes).
+  - Finaler Testlauf aller Testsuiten & erster Pre-Release (`v1.0.0-rc.1`) vor stabilem `v1.0.0`.
 
 ---
 
 ## Release- & Packaging-Strategie (ab Phase 5)
 
-Alle Zielgruppen werden aus **einem gemeinsamen Repository** über GitHub Releases (Git-Tag `vX.Y.Z`) und automatisierte GitHub Actions bedient:
+Alle Zielgruppen werden nach gängigen Open-Source-/Produktions-Standards aus **einem gemeinsamen Repository** über GitHub Releases (Git-Tag `vX.Y.Z`) und automatisierte GitHub Actions bedient:
 
 | Zielgruppe | Release-Asset / Kanal | Inhalt & Installations-README |
 | :--- | :--- | :--- |
-| **Browser-Nutzer (Freunde)** | `chromaflow-extension-vX.Y.Z.zip` | Ordner `extension/` + kompakte `README_INSTALL.md` (3-Schritte-Anleitung für Brave/Chrome *„Entpackte Erweiterung laden“* & Einrichtung von Backend-URL/API-Key; bei Chrome-Web-Store-Upload wird nur der reine `extension/`-Ordner gepackt) |
-| **Entwickler & Self-Hoster** | `Source code (zip/tar.gz)` *(automatisch durch GitHub)* | Vollständiges Repository inkl. Haupt-`README.md`, `backend/`, `extension/`, Tests, Konzept-Docs & `doctor.py` |
-| **Homeserver (`IDEA-03`)** | Container-Image auf `ghcr.io/<user>/chromaflow-backend:vX.Y.Z` + `chromaflow-docker-vX.Y.Z.zip` | `docker-compose.yml`, `.env.example` + eigene `README_DOCKER.md` (Setup für Docker, `CHROMAFLOW_API_KEY` & Cloudflare Tunnel) |
-| **Desktop-App (`IDEA-04`)** | `chromaflow-vX.Y.Z-win-x64.msi` & `chromaflow-vX.Y.Z-linux.AppImage` | Native Windows- & Linux-Installer inkl. kurzer `README_DESKTOP.md` / Release-Installationshinweise |
+| **Browser-Nutzer (Freunde)** | `chromaflow-extension-chromium-vX.Y.Z.zip` | Ordner `extension/` + kompakte `README_INSTALL.md` (3-Schritte-Anleitung für Brave/Chrome/Edge *„Entpackte Erweiterung laden“* & Einrichtung von Backend-URL/API-Key; bei Chrome-Web-Store-Upload wird nur der reine `extension/`-Ordner gepackt) |
+| **Entwickler & Self-Hoster** | `Source code (zip/tar.gz)` *(automatisch durch GitHub)* | Vollständiges Repository inkl. Haupt-`README.md`, `CHANGELOG.md`, `backend/`, `extension/`, Tests, Konzept-Docs & `doctor.py` |
+| **Homeserver (`IDEA-03`)** | Container-Image auf `ghcr.io/<user>/chromaflow-backend` (`:X.Y.Z`, `:X.Y`, `:latest`) + `chromaflow-docker-vX.Y.Z.zip` | `docker-compose.yml`, `.env.example` + eigene `README_DOCKER.md` (Setup für Docker, `CHROMAFLOW_API_KEY` & Cloudflare Tunnel) |
+| **Desktop-App (`IDEA-04`)** | `chromaflow-desktop-windows-x64-vX.Y.Z.msi` & `chromaflow-desktop-linux-x64-vX.Y.Z.AppImage` | Native Windows- & Linux-Installer inkl. kurzer `README_DESKTOP.md` / Release-Installationshinweise |
 
-- **Standard-Modell:** Ein gemeinsames Release (`v1.0.0`) mit allen passenden Assets hält Extension- und Backend-Versionen synchron und bietet eine einzige Download-Seite inklusive klar gegliederter **GitHub Release Notes** mit Kurzanleitung pro Paket.
-- **Optionale Erweiterung:** Falls Komponenten später stark asynchron weiterentwickelt werden, lassen sich zusätzlich getrennte Tag-Präfixe (`extension-v*`, `backend-v*`, `desktop-v*`) für gezielte Teil-Builds inkl. eigener paketbezogener `README` ergänzen.
+- **Verbindliche Profi-Release-Standards:**
+  1. **SemVer & Versions-Sync:** Git-Tag (`vX.Y.Z`), `extension/manifest.json` (`version`) und `backend/main.py` (`version`) werden automatisiert auf exakte Übereinstimmung geprüft.
+  2. **Conventional Commits → `CHANGELOG.md` & Release Notes:** Automatische Kategorisierung (*Features*, *Bugfixes*, *Security*, *Docs*) via `.github/release.yml` plus gepflegtem `CHANGELOG.md` (*Keep a Changelog*).
+  3. **CI Quality Gate & reproduzierbare Builds:** Kein manuelles lokales Zippen — `.github/workflows/ci.yml` prüft jeden Push/PR, `.github/workflows/release.yml` baut Pakete erst nach 100 % grüner Testsuite und legt stets `SHA256SUMS.txt` bei.
+  4. **Pre-Release vor Final-Release:** Vor stabilem `v1.0.0` läuft mindestens ein Release Candidate (`v1.0.0-rc.1` als GitHub *Pre-release*) für den Realtest mit Freunden.
+  5. **Optionale Erweiterung:** Falls Komponenten später stark asynchron weiterentwickelt werden, lassen sich zusätzlich getrennte Tag-Präfixe (`extension-v*`, `backend-v*`, `desktop-v*`) für gezielte Teil-Builds ergänzen.
 
 ---
 
