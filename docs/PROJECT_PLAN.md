@@ -149,7 +149,24 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 - [ ] **Etappe 5.1: Finale Dokumentation, Security-Hardening & Release-Check** *(ca. 35 Min.)*
   - Vollständige `README.md`, Installationsanleitung für Brave und WSL2.
   - Finales Security-Hardening & Audit-Gate ([SECURITY.md](SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
+  - Automatisierte Release-Packaging-Pipeline (GitHub Actions für `chromaflow-extension-vX.Y.Z.zip` inkl. zielgruppenspezifischer Installations-README, `SHA256SUMS.txt` & strukturierter Release Notes).
   - Finaler Testlauf aller Testsuiten.
+
+---
+
+## Release- & Packaging-Strategie (ab Phase 5)
+
+Alle Zielgruppen werden aus **einem gemeinsamen Repository** über GitHub Releases (Git-Tag `vX.Y.Z`) und automatisierte GitHub Actions bedient:
+
+| Zielgruppe | Release-Asset / Kanal | Inhalt & Installations-README |
+| :--- | :--- | :--- |
+| **Browser-Nutzer (Freunde)** | `chromaflow-extension-vX.Y.Z.zip` | Ordner `extension/` + kompakte `README_INSTALL.md` (3-Schritte-Anleitung für Brave/Chrome *„Entpackte Erweiterung laden“* & Einrichtung von Backend-URL/API-Key; bei Chrome-Web-Store-Upload wird nur der reine `extension/`-Ordner gepackt) |
+| **Entwickler & Self-Hoster** | `Source code (zip/tar.gz)` *(automatisch durch GitHub)* | Vollständiges Repository inkl. Haupt-`README.md`, `backend/`, `extension/`, Tests, Konzept-Docs & `doctor.py` |
+| **Homeserver (`IDEA-03`)** | Container-Image auf `ghcr.io/<user>/chromaflow-backend:vX.Y.Z` + `chromaflow-docker-vX.Y.Z.zip` | `docker-compose.yml`, `.env.example` + eigene `README_DOCKER.md` (Setup für Docker, `CHROMAFLOW_API_KEY` & Cloudflare Tunnel) |
+| **Desktop-App (`IDEA-04`)** | `chromaflow-vX.Y.Z-win-x64.msi` & `chromaflow-vX.Y.Z-linux.AppImage` | Native Windows- & Linux-Installer inkl. kurzer `README_DESKTOP.md` / Release-Installationshinweise |
+
+- **Standard-Modell:** Ein gemeinsames Release (`v1.0.0`) mit allen passenden Assets hält Extension- und Backend-Versionen synchron und bietet eine einzige Download-Seite inklusive klar gegliederter **GitHub Release Notes** mit Kurzanleitung pro Paket.
+- **Optionale Erweiterung:** Falls Komponenten später stark asynchron weiterentwickelt werden, lassen sich zusätzlich getrennte Tag-Präfixe (`extension-v*`, `backend-v*`, `desktop-v*`) für gezielte Teil-Builds inkl. eigener paketbezogener `README` ergänzen.
 
 ---
 
