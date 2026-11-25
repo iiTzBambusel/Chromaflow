@@ -35,6 +35,7 @@ REQUIRED_PACKAGES = [
     "librosa",
     "scipy",
     "playwright",
+    "shazamio",
 ]
 OPTIONAL_FUTURE_PACKAGES: list[str] = []
 

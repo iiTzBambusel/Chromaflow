@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import re
 import threading
 import time
-from typing import Callable
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -249,6 +249,33 @@ class AudioBufferManager:
             if entry is None:
                 return result
             return entry.smoother.update(result, key_scores=key_scores)
+
+    def get_session_snapshot(
+        self,
+        session_id: str,
+    ) -> Optional[tuple[np.ndarray, int, float, int]]:
+        """Returns (samples, sample_rate, duration_sec, regime_epoch) without mutating the buffer."""
+        validated_id = validate_session_id(session_id)
+        with self._lock:
+            self._evict_expired_locked(self._clock())
+            entry = self._sessions.get(validated_id)
+            if entry is None:
+                return None
+            return (
+                entry.buffer.get_samples(),
+                entry.buffer.sample_rate,
+                entry.buffer.duration_sec,
+                entry.smoother.regime_epoch,
+            )
+
+    def get_session_regime_epoch(self, session_id: str) -> int:
+        """Returns the current regime_epoch for session_id, or 0 if not found."""
+        validated_id = validate_session_id(session_id)
+        with self._lock:
+            entry = self._sessions.get(validated_id)
+            if entry is None:
+                return 0
+            return entry.smoother.regime_epoch
 
     def clear_session(self, session_id: str) -> bool:
         """Deletes a single session buffer if present, returning True if it existed."""

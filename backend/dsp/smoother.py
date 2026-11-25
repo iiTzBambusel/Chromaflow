@@ -63,9 +63,16 @@ class StreamSmoother:
         self._key_challenger: Optional[str] = None
         self._key_challenger_count: int = 0
         self._key_conf_ema: Optional[float] = None
+        self._regime_epoch: int = 0
+
+    @property
+    def regime_epoch(self) -> int:
+        """Monotonic counter incremented whenever a track/regime switch or silence reset occurs."""
+        return self._regime_epoch
 
     def reset(self) -> None:
         """Clears all accumulated BPM, key, octave, and confidence smoothing state."""
+        had_active_lock = self._locked_key is not None or self._locked_bpm is not None
         self._bpm_history.clear()
         self._locked_bpm = None
         self._bpm_ema = None
@@ -79,6 +86,8 @@ class StreamSmoother:
         self._key_challenger = None
         self._key_challenger_count = 0
         self._key_conf_ema = None
+        if had_active_lock:
+            self._regime_epoch += 1
 
     def _update_conf_ema(self, prev: Optional[float], current: float) -> float:
         if prev is None:
@@ -192,9 +201,9 @@ class StreamSmoother:
         raw_bpm: Optional[float],
         raw_bpm_conf: float,
         key_switched: bool = False,
-    ) -> tuple[Optional[float], float]:
+    ) -> tuple[Optional[float], float, bool]:
         if raw_bpm is None or raw_bpm <= 0.0:
-            return self._locked_bpm, round(self._bpm_conf_ema or 0.0, 4)
+            return self._locked_bpm, round(self._bpm_conf_ema or 0.0, 4), False
 
         self._bpm_conf_ema = self._update_conf_ema(self._bpm_conf_ema, raw_bpm_conf)
         smoothed_conf = round(max(0.0, min(1.0, self._bpm_conf_ema)), 4)
@@ -204,14 +213,14 @@ class StreamSmoother:
                 self._bpm_history.append(raw_bpm)
                 self._bpm_ema = raw_bpm
                 self._locked_bpm = round(raw_bpm, 2)
-                return self._locked_bpm, smoothed_conf
-            return round(raw_bpm, 2), smoothed_conf
+                return self._locked_bpm, smoothed_conf, False
+            return round(raw_bpm, 2), smoothed_conf, False
 
         if raw_bpm_conf < self.min_bpm_confidence:
             self._octave_candidate_ratio = None
             self._octave_candidate_count = 0
             self._regime_candidates.clear()
-            return self._locked_bpm, smoothed_conf
+            return self._locked_bpm, smoothed_conf, False
 
         rel_diff = abs(raw_bpm - self._locked_bpm) / self._locked_bpm
         if key_switched and rel_diff > self.bpm_regime_tolerance:
@@ -223,7 +232,7 @@ class StreamSmoother:
             self._octave_candidate_ratio = None
             self._octave_candidate_count = 0
             self._regime_candidates.clear()
-            return self._locked_bpm, round(max(0.0, min(1.0, raw_bpm_conf)), 4)
+            return self._locked_bpm, round(max(0.0, min(1.0, raw_bpm_conf)), 4), True
 
         metrical_ratios = (
             (0.5, 2.0),
@@ -256,7 +265,7 @@ class StreamSmoother:
                 self._bpm_conf_ema = raw_bpm_conf
                 self._octave_candidate_ratio = None
                 self._octave_candidate_count = 0
-                return self._locked_bpm, round(max(0.0, min(1.0, raw_bpm_conf)), 4)
+                return self._locked_bpm, round(max(0.0, min(1.0, raw_bpm_conf)), 4), True
         else:
             self._octave_candidate_ratio = None
             self._octave_candidate_count = 0
@@ -274,8 +283,8 @@ class StreamSmoother:
                         self._locked_bpm = round(mean_cand, 2)
                         self._bpm_conf_ema = raw_bpm_conf
                         self._regime_candidates.clear()
-                        return self._locked_bpm, round(max(0.0, min(1.0, raw_bpm_conf)), 4)
-                return self._locked_bpm, smoothed_conf
+                        return self._locked_bpm, round(max(0.0, min(1.0, raw_bpm_conf)), 4), True
+                return self._locked_bpm, smoothed_conf, False
 
             self._regime_candidates.clear()
 
@@ -292,7 +301,7 @@ class StreamSmoother:
         if abs(self._bpm_ema - self._locked_bpm) >= self.bpm_display_deadband:
             self._locked_bpm = round(self._bpm_ema, 2)
 
-        return self._locked_bpm, smoothed_conf
+        return self._locked_bpm, smoothed_conf, False
 
     def update(
         self,
@@ -311,6 +320,8 @@ class StreamSmoother:
         )
 
         if result.status == "buffering" or result.bpm is None:
+            if key_switched:
+                self._regime_epoch += 1
             combined_conf = round(0.5 * smoothed_key_conf, 4)
             return AnalysisResult(
                 status=result.status,
@@ -323,11 +334,13 @@ class StreamSmoother:
                 sample_rate=result.sample_rate,
             )
 
-        smoothed_bpm, smoothed_bpm_conf = self._smooth_bpm(
+        smoothed_bpm, smoothed_bpm_conf, bpm_switched = self._smooth_bpm(
             result.bpm,
             result.bpm_confidence,
             key_switched=key_switched,
         )
+        if key_switched or bpm_switched:
+            self._regime_epoch += 1
         combined_conf = round(0.5 * (smoothed_key_conf + smoothed_bpm_conf), 4)
 
         return AnalysisResult(

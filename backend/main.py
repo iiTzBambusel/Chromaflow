@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import re
 import sys
@@ -22,12 +23,20 @@ from backend.buffer import (
     validate_session_id,
 )
 from backend.dsp import AudioAnalysisError, analyze_audio_samples_with_scores
-from backend.schemas import AnalyzeResponse, HealthResponse, SessionResetResponse
+from backend.metadata import CoverProxyCache, CoverProxyError, TrackRecognitionService
+from backend.schemas import (
+    AnalyzeResponse,
+    HealthResponse,
+    IdentifyRequest,
+    IdentifyResponse,
+    SessionResetResponse,
+)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap per audio chunk
 MULTIPART_OVERHEAD_BYTES = 64 * 1024  # 64 KiB allowance for multipart headers/boundaries
 READ_CHUNK_SIZE = 64 * 1024
 MAX_CONCURRENT_ANALYSES = 4
+MAX_CONCURRENT_IDENTIFIES = 4
 
 ALLOWED_ORIGINS = ("http://localhost:8000", "http://127.0.0.1:8000")
 ALLOWED_ORIGIN_REGEX = r"^chrome-extension://[a-p]{32}$"
@@ -41,7 +50,20 @@ app = FastAPI(
 )
 
 buffer_manager = AudioBufferManager()
+cover_proxy_cache = CoverProxyCache()
+track_service = TrackRecognitionService(cover_cache=cover_proxy_cache)
+
+_metadata_logger = logging.getLogger("chromaflow.metadata")
+if not _metadata_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     %(message)s"))
+    _metadata_logger.addHandler(_handler)
+_metadata_logger.setLevel(logging.INFO)
+_metadata_logger.propagate = False
 _analysis_semaphores: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+_identify_semaphores: weakref.WeakKeyDictionary[
     asyncio.AbstractEventLoop, asyncio.Semaphore
 ] = weakref.WeakKeyDictionary()
 
@@ -65,6 +87,16 @@ def _get_analysis_semaphore() -> asyncio.Semaphore:
     if sem is None:
         sem = asyncio.Semaphore(MAX_CONCURRENT_ANALYSES)
         _analysis_semaphores[loop] = sem
+    return sem
+
+
+def _get_identify_semaphore() -> asyncio.Semaphore:
+    """Returns a concurrency-limiting semaphore for track identification requests."""
+    loop = asyncio.get_running_loop()
+    sem = _identify_semaphores.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(MAX_CONCURRENT_IDENTIFIES)
+        _identify_semaphores[loop] = sem
     return sem
 
 
@@ -184,12 +216,14 @@ def _run_analysis_pipeline(
     result, key_scores = analyze_audio_samples_with_scores(
         samples, sample_rate=sample_rate
     )
+    regime_epoch = 0
     if session_id is not None:
         result = buffer_manager.smooth_session_result(
             session_id=session_id,
             result=result,
             key_scores=key_scores,
         )
+        regime_epoch = buffer_manager.get_session_regime_epoch(session_id)
 
     return AnalyzeResponse(
         status=result.status,
@@ -201,6 +235,7 @@ def _run_analysis_pipeline(
         bpm_confidence=result.bpm_confidence,
         sample_rate=result.sample_rate,
         session_id=session_id,
+        regime_epoch=regime_epoch,
     )
 
 
@@ -247,18 +282,68 @@ async def analyze_audio(
         ) from e
 
 
-@app.delete("/api/sessions/{session_id}", response_model=SessionResetResponse)
-async def clear_session(session_id: str) -> SessionResetResponse:
-    """Clears and removes an active streaming session buffer."""
+@app.post("/api/identify", response_model=IdentifyResponse)
+async def identify_track(payload: IdentifyRequest) -> IdentifyResponse:
+    """Identifies the currently playing track from a session's ring buffer and tab title."""
     try:
-        cleared = buffer_manager.clear_session(session_id)
+        validate_session_id(payload.session_id)
+        snapshot = buffer_manager.get_session_snapshot(payload.session_id)
     except SessionValidationError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         ) from e
 
-    if not cleared:
+    if snapshot is None:
+        samples = None
+        sample_rate = 0
+        duration_sec = 0.0
+        regime_epoch = 0
+    else:
+        samples, sample_rate, duration_sec, regime_epoch = snapshot
+
+    async with _get_identify_semaphore():
+        return await track_service.identify(
+            session_id=payload.session_id,
+            samples=samples,
+            sample_rate=sample_rate,
+            duration_sec=duration_sec,
+            regime_epoch=regime_epoch,
+            tab_title=payload.tab_title,
+            force=payload.force,
+        )
+
+
+@app.get("/api/cover/{cover_id}")
+async def get_cover_thumbnail(cover_id: str) -> Response:
+    """Serves a validated, locally cached album artwork image by opaque cover_id."""
+    try:
+        image_bytes, mime_type = await cover_proxy_cache.fetch_cover(cover_id)
+    except CoverProxyError as e:
+        _metadata_logger.warning(
+            "[cover] fetch failed cover_id=%s status=%d: %s",
+            cover_id,
+            e.status_code,
+            e,
+        )
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+
+    return Response(content=image_bytes, media_type=mime_type)
+
+
+@app.delete("/api/sessions/{session_id}", response_model=SessionResetResponse)
+async def clear_session(session_id: str) -> SessionResetResponse:
+    """Clears and removes an active streaming session buffer."""
+    try:
+        cleared = buffer_manager.clear_session(session_id)
+        track_cleared = track_service.clear_session(session_id)
+    except SessionValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        ) from e
+
+    if not cleared and not track_cleared:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Session '{session_id}' not found.",
