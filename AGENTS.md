@@ -38,8 +38,9 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
 
 1. **Automatisiert Testen & Ergebnis vorlegen:**
    - Jedes Backend-Feature (Audio-Funktionen, Endpunkte, mathematische Berechnungen) muss durch automatisierte Tests (z. B. `pytest` oder isolierte Test-Routinen mit synthetischen Test-Tönen) abgesichert sein.
-    - Für UI-Änderungen, Frontend-Logik und Extension-Tests steht der `chrome-devtools` MCP-Server (verbunden mit Brave auf Port 9222) zur Verfügung.
-    - Verifiziere Änderungen an HTML, CSS oder JavaScript selbstständig im laufenden Browser: Seite/Extension neu laden, Console-Errors und Network-Requests prüfen und das visuelle Ergebnis per Screenshot kontrollieren, bevor du eine Aufgabe als erledigt meldest.
+   - Für UI-Änderungen, Frontend-Logik und Extension-Tests steht der `chrome-devtools` MCP-Server (verbunden mit Brave auf Port 9222) zur Verfügung.
+   - Verifiziere Änderungen an HTML, CSS oder JavaScript selbstständig im laufenden Browser (Ablauf siehe Skill `brave-verify`): Extension per `list_extensions`/`reload_extension` neu laden (nie `chrome://`-URLs ansteuern), Console-Errors und Network-Requests prüfen und Screenshots sowohl im **Idle-** als auch im **Active-Zustand** auf Symmetrie und Platzhalter kontrollieren.
+   - **Port-8000-Disziplin:** `pytest`, `smoke_test_server.py`, `doctor.py` und temporäre `uvicorn`-Starts belegen Port `8000` — niemals parallel ausführen.
    - **Regel:** Führe die Tests aus und zeige das Testergebnis unaufgefordert im Chat.
 2. **Dokumentation aktuell & konsistent halten:**
    - Bei jeder Änderung, die neue Abhängigkeiten (`pip`, System-Pakete wie `ffmpeg`), geänderte Endpunkte, Konfigurationsschritte oder neue Extension-Funktionen mit sich bringt, wird die `README.md` **im selben Schritt** aktualisiert.

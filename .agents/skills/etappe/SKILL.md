@@ -21,6 +21,7 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
 
 2. **Didaktik vorab (Pflicht laut AGENTS.md):**
    - Erkläre dem Nutzer kurz und präzise *was* gebaut wird, *warum* und welche Design-Entscheidungen anstehen, bevor Dateien erstellt oder geändert werden.
+   - Bei Echtzeit-Audio- oder Katalog-/Daten-Features bereits im Planungs-Schritt **Live-Jitter/Hysterese** (wann bleibt die Anzeige stabil/gelockt?) sowie **Daten-Skalierung** (lokaler Seed vs. großer Datensatz) explizit klären.
    - Lege den Etappen-Plan (inkl. Design-Entscheidungen, Dateiliste und Verifikationsplan) standardmäßig als `implementation_plan.md`-Artifact (`RequestFeedback=true`) vor, damit der Nutzer direkt über Zeilenkommentare freigeben kann.
    - Teile größere Etappen in kleine, nachvollziehbare Schritte auf.
 
@@ -30,11 +31,7 @@ Dieser Skill strukturiert den kompletten Ablauf für jede Etappe in Chromaflow, 
    - Bei neuen ausführbaren Skripten/Entry-Points: direkten Aufruf via `python3 <datei>.py` ohne `PYTHONPATH=.` absichern (Subprocess-Test aus `/tmp`).
 
 4. **Automatisierte Tests & Doctor:**
-   - Führe `pytest -v` und `python3 scripts/doctor.py` aus und zeige das vollständige Ergebnis unaufgefordert im Chat.
-   - Bei Änderungen an `backend/main.py`, Server-Endpunkten oder Abhängigkeiten zusätzlich den Dual-Startup-Smoke-Test ausführen:
-     ```bash
-     python3 scripts/smoke_test_server.py
-     ```
+   - Führe `pytest -v`, `python3 scripts/smoke_test_server.py` (bei Backend-Änderungen) und `python3 scripts/doctor.py` immer **sequenziell** (Port `8000`) aus und zeige das vollständige Ergebnis unaufgefordert im Chat. Bei Dual-Katalogen (große lokale DB + Seed-Fallback) müssen Tests mit beiden Datenquellen bestehen.
 
 5. **Dokumentation synchron halten:**
    - Erstelle bzw. aktualisiere das Konzept-Dokument in `docs/concepts/0X_*.md` mit einheitlicher Struktur:
