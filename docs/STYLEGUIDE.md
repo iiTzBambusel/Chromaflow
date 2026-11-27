@@ -138,8 +138,9 @@ Manifest V3 verbietet externe CDN-Stylesheets und Remote-Fonts. Alle Webfonts li
 | `ERROR` | `ERROR` (`#ef4444`) | Deutsche Fehlerbox unter der Telemetriezeile | `[ REC TAB AUDIO ]` (`#d946ef`) |
 
 ### D. Matching Tracks Card & Camelot-Referenz
-- **Zeilen-Anatomie (ab Phase 4):** Links `32×32px` Mini-Cover + Titel/Artist + kompaktes `128 · 8A`-Tag; rechts lokale inline SVG-Icons für **Spotify**, **YouTube** und **SoundCloud** (öffnen den Track sicher in einem neuen Tab).
-- **In Etappe 2.4 (Harmonic-Mixing-Brücke):** Zeigt im Karten-Header und Body live die harmonisch kompatiblen Camelot-Nachbarn (z. B. bei `8A`: **`7A · 8A · 9A · 8B`** — identisch, ±1 Quintenzirkel, Paralleltonart) sowie die kompatible BPM-Spanne (**`±3 %`**), lokal in JS berechnet, samt Hinweis auf die Track-Vorschläge in Phase 4.
+- **Zeilen-Anatomie (ab Etappe 4.2):** Links `32×32px` farbcodierte Camelot-Studio-Kachel (`same` = Cyan, `±1` = Magenta, `parallel` = Yellow) + Titel/Artist/Genre (mit CSS-Ellipsis & Hover-Tooltip) + kompaktes `128 · 8A`-Mono-Tag; rechts lokale inline SVG-Icons (`createElementNS`) für **Spotify** (direkter Track-Link bei vorhandener Track-ID, sonst Such-Link), **YouTube** und **SoundCloud** (`target="_blank" rel="noopener noreferrer"`, strikte `https://`-Host-Allowlist).
+- **Stabiler DB-Anker & Anti-Zappel-Lock:** Wird der laufende Track im Katalog gefunden (`anchor_source: "catalog_track"`), zeigen auch die Hero-Badges (`BPM`, `Key/Camelot`, ggf. `Genre`) sowie der Matching-Header die stabilen Katalog-Referenzwerte an, und die Liste bleibt für diesen Song fest gelockt.
+- **Header & Abwechslung:** Zeigt kompakt die harmonisch kompatiblen Camelot-Nachbarn + `±3 %` (z. B. `7A · 8A · 9A · 8B · ±3%`) sowie einen kompakten **Shuffle-Button (`#matching-shuffle-btn`)** zum Mischen neuer Vorschläge aus dem Kandidaten-Pool. Die Liste (`#matching-list`) scrollt ausschließlich intern (`max-height: 176px`), sodass die Popup-Gesamthöhe stets `≤ 580 px` bleibt. Solange noch keine Analyse-Werte vorliegen, bleiben Camelot-Chips bzw. deutscher Hinweistext sichtbar.
 
 | Camelot | Minor (`A` — [key_detector.py](../backend/dsp/key_detector.py)) | Major (`B` — [key_detector.py](../backend/dsp/key_detector.py)) |
 | :---: | :--- | :--- |
