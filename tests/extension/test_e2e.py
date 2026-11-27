@@ -1142,7 +1142,7 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
         assert page.locator("#capture-label").text_content() == "SILENT"
         assert page.locator("#capture-error").is_visible()
         assert "Kein Audiosignal" in (page.locator("#capture-error").text_content() or "")
-        assert page.locator("#analysis-key").text_content() == "— KEY"
+        assert page.locator("#analysis-key").text_content() == "KEY —"
 
         page.evaluate(
             """async () => {
@@ -1172,8 +1172,8 @@ def test_extension_e2e_dispatcher_error_handling_reconnect_and_popup_analysis_ui
             state="visible", timeout=10000
         )
         assert page.locator("#capture-label").text_content() == "IDLE"
-        assert page.locator("#analysis-bpm").text_content() == "— BPM"
-        assert page.locator("#analysis-key").text_content() == "— KEY"
+        assert page.locator("#analysis-bpm").text_content() == "BPM —"
+        assert page.locator("#analysis-key").text_content() == "KEY —"
         assert page.locator("#analysis-confidence").text_content() == "—"
         assert not page.locator("#capture-error").is_visible()
         assert not page.locator("#matching-chips").is_visible()
@@ -1195,6 +1195,32 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
         page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
             state="visible", timeout=10000
         )
+
+        # 0. Verify idle telemetry badges share uniform height, placeholder format, and hidden beat-dot
+        idle_badges = page.evaluate(
+            """() => {
+                const bpm = document.getElementById('bpm-badge');
+                const key = document.getElementById('key-badge');
+                const genre = document.getElementById('genre-badge');
+                const dot = bpm.querySelector('.beat-dot');
+                return {
+                    texts: [
+                        document.getElementById('analysis-bpm').textContent,
+                        document.getElementById('analysis-key').textContent,
+                        document.getElementById('analysis-genre').textContent,
+                    ],
+                    heights: [
+                        bpm.getBoundingClientRect().height,
+                        key.getBoundingClientRect().height,
+                        genre.getBoundingClientRect().height,
+                    ],
+                    dotDisplay: getComputedStyle(dot).display,
+                };
+            }"""
+        )
+        assert idle_badges["texts"] == ["BPM —", "KEY —", "GENRE —"]
+        assert max(idle_badges["heights"]) - min(idle_badges["heights"]) <= 1.0
+        assert idle_badges["dotDisplay"] == "none"
 
         # 1. Verify bundled WOFF2 fonts loaded + dimensions <= 380x580 even with drawer & error open
         fonts_and_bounds = page.evaluate(
@@ -1889,6 +1915,10 @@ def test_extension_e2e_track_recognition_cover_proxy_and_idea01_tab_title(
             assert track_update_res.get("ignored") is not True
 
             page.locator("#hero-cover-img").wait_for(state="visible", timeout=10000)
+            page.wait_for_function(
+                "() => { const img = document.getElementById('hero-cover-img'); return Boolean(img && img.complete && img.naturalWidth > 0); }",
+                timeout=10000,
+            )
             cover_layout = page.evaluate(
                 """() => {
                     const img = document.getElementById('hero-cover-img');
@@ -2004,4 +2034,249 @@ def test_extension_e2e_track_recognition_cover_proxy_and_idea01_tab_title(
             ) is True
             assert page.locator("#hero-title").text_content() == "BEREIT FÜR ANALYSE"
             assert page.locator("#identify-btn").is_hidden()
+            assert page_errors == [], f"Unexpected extension page errors: {page_errors}"
+
+
+def test_extension_e2e_matching_tracks_list_shuffle_platform_links_and_xss(
+    tmp_path: Path,
+) -> None:
+    """Verify Etappe 4.2 live /api/matches UI, scrollable list, shuffle, SVG links, and XSS guard."""
+    if not _is_port_8000_free():
+        pytest.skip("Port 8000 is already occupied by an external process.")
+
+    with _run_backend_on_port_8000():
+        with _open_extension_context(tmp_path) as (context, extension_id):
+            page = context.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            page.goto(f"chrome-extension://{extension_id}/popup.html")
+            _wait_until_settled(page, "online")
+
+            # 1. Verify platform_links.js allowlist directly in Chromium
+            link_guard_check = page.evaluate(
+                """async () => {
+                    const { validatePlatformUrl, createPlatformIconSvg } =
+                        await import('./shared/platform_links.js');
+                    return {
+                        okSpotifyTrack: Boolean(validatePlatformUrl('https://open.spotify.com/track/1eyzqe2QqGZUmfcPZtrIyt', 'spotify')),
+                        okYoutube: Boolean(validatePlatformUrl('https://www.youtube.com/results?search_query=test', 'youtube')),
+                        okSoundcloud: Boolean(validatePlatformUrl('https://soundcloud.com/search/sounds?q=test', 'soundcloud')),
+                        badProto: validatePlatformUrl('http://open.spotify.com/search/test', 'spotify'),
+                        badJs: validatePlatformUrl('javascript:alert(1)', 'spotify'),
+                        badSpoof: validatePlatformUrl('https://open.spotify.com.evil.example/track/123', 'spotify'),
+                        badCrossHost: validatePlatformUrl('https://www.youtube.com/results?search_query=x', 'spotify'),
+                        svgTags: ['spotify', 'youtube', 'soundcloud'].map(
+                            (p) => createPlatformIconSvg(p, document).tagName.toLowerCase()
+                        ),
+                    };
+                }"""
+            )
+            assert link_guard_check["okSpotifyTrack"] is True
+            assert link_guard_check["okYoutube"] is True
+            assert link_guard_check["okSoundcloud"] is True
+            assert link_guard_check["badProto"] is None
+            assert link_guard_check["badJs"] is None
+            assert link_guard_check["badSpoof"] is None
+            assert link_guard_check["badCrossHost"] is None
+            assert link_guard_check["svgTags"] == ["svg", "svg", "svg"]
+
+            # 2. Simulate active capture + analysis + recognized track -> triggers POST /api/matches
+            page.evaluate(
+                """async () => {
+                    await chrome.storage.local.set({
+                        captureState: {
+                            state: 'capturing',
+                            tabId: 42,
+                            tabTitle: 'Mau P - Drugs From Amsterdam - YouTube',
+                            sampleRate: 96000,
+                            channelCount: 2,
+                            passthroughActive: true,
+                            startedAt: new Date().toISOString(),
+                            error: null,
+                            updatedAt: new Date().toISOString()
+                        },
+                        analysisState: {
+                            state: 'ok',
+                            bpm: 138.0,
+                            key: 'G Minor',
+                            confidence: 0.88,
+                            keyConfidence: 0.86,
+                            bpmConfidence: 0.90,
+                            duration: 5.0,
+                            sampleRate: 22050,
+                            updatedAt: new Date().toISOString()
+                        },
+                        trackState: {
+                            state: 'matched',
+                            source: 'fingerprint',
+                            title: 'Levels',
+                            artist: 'Avicii',
+                            genre: 'Dance',
+                            coverUrl: null,
+                            isProvisional: false,
+                            canUpgrade: false,
+                            scanAttempts: 1,
+                            maxScanAttempts: 3,
+                            updatedAt: new Date().toISOString()
+                        }
+                    });
+                }"""
+            )
+
+            page.locator("#matching-list .match-row").first.wait_for(
+                state="visible", timeout=10000
+            )
+            page.wait_for_function(
+                "() => (document.getElementById('diag-catalog-value')?.textContent || '').includes('Anker: DB')",
+                timeout=10000,
+            )
+
+            initial_ui = page.evaluate(
+                """() => {
+                    const rows = Array.from(document.querySelectorAll('#matching-list .match-row'));
+                    const firstLinks = rows[0]
+                        ? Array.from(rows[0].querySelectorAll('a.platform-link')).map((a) => ({
+                            platform: a.dataset.platform,
+                            href: a.getAttribute('href'),
+                            target: a.getAttribute('target'),
+                            rel: a.getAttribute('rel'),
+                            hasSvg: Boolean(a.querySelector('svg')),
+                        }))
+                        : [];
+                    const listStyle = getComputedStyle(document.getElementById('matching-list'));
+                    return {
+                        rowCount: rows.length,
+                        ids: rows.map((r) => r.dataset.trackId),
+                        titles: rows.map((r) => r.querySelector('.match-title')?.textContent || ''),
+                        heroBpm: document.getElementById('analysis-bpm')?.textContent || '',
+                        heroKey: document.getElementById('analysis-key')?.textContent || '',
+                        firstLinks,
+                        summary: document.getElementById('matching-summary')?.textContent || '',
+                        diagCatalog: document.getElementById('diag-catalog-value')?.textContent || '',
+                        shuffleVisible: !document.getElementById('matching-shuffle-btn').hidden,
+                        listOverflowY: listStyle.overflowY,
+                        shellHeight: document.querySelector('.popup-shell').getBoundingClientRect().height,
+                    };
+                }"""
+            )
+            assert initial_ui["rowCount"] >= 5
+            assert "Levels" not in initial_ui["titles"]
+            assert initial_ui["heroBpm"] == "126 BPM"
+            assert initial_ui["heroKey"] in {"C# Minor · 12A", "B Major · 1B"}
+            assert initial_ui["shuffleVisible"] is True
+            assert initial_ui["listOverflowY"] == "auto"
+            assert initial_ui["shellHeight"] <= 580.5
+            assert (
+                "11A · 12A · 1A · 12B" in initial_ui["summary"]
+                or "12A · 1B · 2B · 1A" in initial_ui["summary"]
+            )
+            assert "Tracks" in initial_ui["diagCatalog"]
+            assert "Anker: DB" in initial_ui["diagCatalog"]
+
+            # 2b. Anti-jitter lock: mutating live analysisState BPM/Key must NOT change locked list or DB hero values
+            page.evaluate(
+                """async () => {
+                    await chrome.storage.local.set({
+                        analysisState: {
+                            state: 'ok',
+                            bpm: 172.0,
+                            key: 'D Minor',
+                            confidence: 0.72,
+                            keyConfidence: 0.70,
+                            bpmConfidence: 0.74,
+                            duration: 5.0,
+                            sampleRate: 22050,
+                            updatedAt: new Date().toISOString()
+                        }
+                    });
+                    await new Promise((r) => setTimeout(r, 250));
+                }"""
+            )
+            after_jitter = page.evaluate(
+                """() => ({
+                    ids: Array.from(document.querySelectorAll('#matching-list .match-row')).map((r) => r.dataset.trackId),
+                    heroBpm: document.getElementById('analysis-bpm')?.textContent || '',
+                    heroKey: document.getElementById('analysis-key')?.textContent || '',
+                })"""
+            )
+            assert after_jitter["ids"] == initial_ui["ids"]
+            assert after_jitter["heroBpm"] == "126 BPM"
+            assert after_jitter["heroKey"] == initial_ui["heroKey"]
+
+            assert [l["platform"] for l in initial_ui["firstLinks"]] == [
+                "spotify",
+                "youtube",
+                "soundcloud",
+            ]
+            for link in initial_ui["firstLinks"]:
+                assert link["target"] == "_blank"
+                assert link["rel"] == "noopener noreferrer"
+                assert link["hasSvg"] is True
+                assert link["href"].startswith("https://")
+            assert initial_ui["firstLinks"][0]["href"].startswith("https://open.spotify.com/")
+            assert initial_ui["firstLinks"][1]["href"].startswith("https://www.youtube.com/results?")
+            assert initial_ui["firstLinks"][2]["href"].startswith("https://soundcloud.com/search/sounds?")
+
+            # 3. Click shuffle button -> fetches fresh set of matches
+            page.locator("#matching-shuffle-btn").click()
+            page.wait_for_function(
+                """(prevIds) => {
+                    const btn = document.getElementById('matching-shuffle-btn');
+                    if (btn.dataset.loading === 'true') return false;
+                    const currIds = Array.from(document.querySelectorAll('#matching-list .match-row'))
+                        .map((r) => r.dataset.trackId);
+                    return currIds.length > 0 && JSON.stringify(currIds) !== JSON.stringify(prevIds);
+                }""",
+                arg=initial_ui["ids"],
+                timeout=10000,
+            )
+
+            # 4. Verify match_client strips malicious URLs and keeps XSS payloads harmless
+            xss_check = page.evaluate(
+                """async () => {
+                    const { createMatchClient } = await import('./shared/match_client.js');
+                    const client = createMatchClient({
+                        fetchImpl: async () => new Response(JSON.stringify({
+                            status: 'ok',
+                            catalog_source: 'seed',
+                            catalog_size: 1,
+                            total_candidates: 1,
+                            matches: [{
+                                id: 'xss-1',
+                                title: '<img src=x onerror="window.__matchXss=1">',
+                                artist: '<script>window.__matchXss=2</script>',
+                                bpm: 128,
+                                key: 'A Minor',
+                                camelot: '8A',
+                                genre: 'House',
+                                score: 0.9,
+                                camelot_relation: 'same',
+                                bpm_delta: 0,
+                                links: {
+                                    spotify: 'javascript:alert(1)',
+                                    youtube: 'https://evil.example/watch?v=1',
+                                    soundcloud: 'https://soundcloud.com/search/sounds?q=safe',
+                                }
+                            }]
+                        }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+                    });
+                    return await client.fetchMatches({ bpm: 128, key: 'A Minor' });
+                }"""
+            )
+            assert xss_check["ok"] is True
+            assert len(xss_check["matches"]) == 1
+            assert xss_check["matches"][0]["links"]["spotify"] is None
+            assert xss_check["matches"][0]["links"]["youtube"] is None
+            assert xss_check["matches"][0]["links"]["soundcloud"] == "https://soundcloud.com/search/sounds?q=safe"
+
+            # 5. Stop capture resets matching list & shuffle button cleanly
+            page.evaluate(
+                "async () => await chrome.runtime.sendMessage({ type: 'chromaflow:stop-capture' })"
+            )
+            page.locator('#capture-badge[data-studio-state="idle"]').wait_for(
+                state="visible", timeout=10000
+            )
+            assert page.locator("#matching-list").is_hidden()
+            assert page.locator("#matching-shuffle-btn").is_hidden()
             assert page_errors == [], f"Unexpected extension page errors: {page_errors}"

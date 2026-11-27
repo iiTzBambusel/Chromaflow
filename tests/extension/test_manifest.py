@@ -16,6 +16,8 @@ EXTENSION_DIR = REPO_ROOT / "extension"
 MANIFEST_PATH = EXTENSION_DIR / "manifest.json"
 CONFIG_JS_PATH = EXTENSION_DIR / "shared" / "config.js"
 CAMELOT_JS_PATH = EXTENSION_DIR / "shared" / "camelot.js"
+PLATFORM_LINKS_JS_PATH = EXTENSION_DIR / "shared" / "platform_links.js"
+MATCH_CLIENT_JS_PATH = EXTENSION_DIR / "shared" / "match_client.js"
 VU_METER_JS_PATH = EXTENSION_DIR / "shared" / "vu_meter.js"
 FONTS_DIR = EXTENSION_DIR / "fonts"
 BACKGROUND_JS_PATH = EXTENSION_DIR / "background.js"
@@ -451,3 +453,53 @@ def test_track_recognition_and_cover_proxy_contracts() -> None:
     assert resp.status_code == 200
     assert resp.headers.get("access-control-allow-origin") == ext_origin
     assert resp.json()["status"] == "buffering"
+
+
+def test_matching_engine_platform_links_and_endpoint_contracts() -> None:
+    """Verify Etappe 4.2 platform link allowlist, local SVGs, match client, and /api/matches."""
+    for path in (PLATFORM_LINKS_JS_PATH, MATCH_CLIENT_JS_PATH):
+        assert path.is_file(), f"Missing extension matching module: {path.name}"
+
+    config_src = CONFIG_JS_PATH.read_text(encoding="utf-8")
+    base_url = _extract_js_const(config_src, "BACKEND_BASE_URL")
+    matches_ep = _extract_js_const(config_src, "MATCHES_ENDPOINT").replace(
+        "${BACKEND_BASE_URL}", base_url
+    )
+    assert matches_ep == "http://localhost:8000/api/matches"
+
+    links_src = PLATFORM_LINKS_JS_PATH.read_text(encoding="utf-8")
+    for required_host in ("open.spotify.com", "www.youtube.com", "soundcloud.com"):
+        assert required_host in links_src
+    assert 'parsed.protocol !== "https:"' in links_src
+    assert "createElementNS" in links_src
+
+    client_src = MATCH_CLIENT_JS_PATH.read_text(encoding="utf-8")
+    assert "AbortController" in client_src
+    assert "validatePlatformUrl" in client_src
+
+    popup_html = POPUP_HTML_PATH.read_text(encoding="utf-8")
+    assert 'id="matching-list"' in popup_html
+    assert 'id="matching-shuffle-btn"' in popup_html
+    assert 'id="diag-catalog-value"' in popup_html
+
+    popup_js = POPUP_JS_PATH.read_text(encoding="utf-8")
+    assert 'rel", "noopener noreferrer"' in popup_js
+    assert "createPlatformIconSvg" in popup_js
+
+    client = TestClient(app)
+    ext_origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    resp = client.post(
+        "/api/matches",
+        json={"bpm": 128.0, "key": "A Minor", "genre": "House", "limit": 5},
+        headers={"Origin": ext_origin},
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == ext_origin
+    payload = resp.json()
+    assert payload["status"] == "ok"
+    assert len(payload["matches"]) >= 1
+    assert set(payload["matches"][0]["links"].keys()) == {
+        "spotify",
+        "youtube",
+        "soundcloud",
+    }

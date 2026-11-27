@@ -17,6 +17,12 @@ import {
   formatKeyWithCamelot,
   getHarmonicMatches,
 } from "./shared/camelot.js";
+import { buildMatchQueryKey, createMatchClient } from "./shared/match_client.js";
+import {
+  createPlatformIconSvg,
+  PLATFORM_META,
+  PLATFORM_ORDER,
+} from "./shared/platform_links.js";
 import {
   createDbDisplaySmoother,
   createPeakHoldState,
@@ -37,6 +43,7 @@ const latencyValueEl = document.getElementById("latency-value");
 const checkedAtValueEl = document.getElementById("checked-at-value");
 const diagTabTitleValueEl = document.getElementById("diag-tab-title-value");
 const diagTrackValueEl = document.getElementById("diag-track-value");
+const diagCatalogValueEl = document.getElementById("diag-catalog-value");
 const hintBoxEl = document.getElementById("hint-box");
 
 const heroCardEl = document.getElementById("hero-card");
@@ -47,6 +54,7 @@ const identifyBtnEl = document.getElementById("identify-btn");
 const heroSubtitleEl = document.getElementById("hero-subtitle");
 const bpmBadgeEl = document.getElementById("bpm-badge");
 const analysisBpmEl = document.getElementById("analysis-bpm");
+const keyBadgeEl = document.getElementById("key-badge");
 const analysisKeyEl = document.getElementById("analysis-key");
 const genreBadgeEl = document.getElementById("genre-badge");
 const analysisGenreEl = document.getElementById("analysis-genre");
@@ -66,7 +74,9 @@ const captureToggleBtnEl = document.getElementById("capture-toggle-btn");
 const captureToggleLabelEl = document.getElementById("capture-toggle-label");
 
 const matchingSummaryEl = document.getElementById("matching-summary");
+const matchingShuffleBtnEl = document.getElementById("matching-shuffle-btn");
 const matchingChipsEl = document.getElementById("matching-chips");
+const matchingListEl = document.getElementById("matching-list");
 const matchingNoteEl = document.getElementById("matching-note");
 
 const HEALTH_STATE_LABELS = Object.freeze({
@@ -92,6 +102,30 @@ let currentCaptureSnapshot = { state: CAPTURE_STATES.IDLE };
 let currentAnalysisSnapshot = { state: ANALYSIS_STATES.IDLE };
 let currentTrackSnapshot = { state: TRACK_STATES.IDLE };
 let failedCoverUrl = null;
+
+const matchClient = createMatchClient();
+let matchState = {
+  queryKey: null,
+  loading: false,
+  error: null,
+  matches: [],
+  anchorSource: null,
+  anchorBpm: null,
+  anchorKey: null,
+  anchorCamelot: null,
+  anchorGenre: null,
+  lockedTrackKey: null,
+  lockedTrackSource: null,
+  lockedHasBpm: false,
+  lastLiveBpm: null,
+  lastLiveKey: null,
+  lastFetchedAtMs: 0,
+  catalogSource: null,
+  catalogSize: 0,
+  totalCandidates: 0,
+  variationSeed: 0,
+  recentIds: [],
+};
 
 const LOCAL_COVER_URL_RE = new RegExp(
   `^${BACKEND_BASE_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/api/cover/[a-f0-9]{24}$`
@@ -445,18 +479,378 @@ function formatCaptureTelemetryLine(captureSnap, analysisSnap, studioState) {
   return "— · PASSTHROUGH OFF";
 }
 
-function renderMatchingCard(analysisSnap, studioState) {
-  if (studioState === "idle") {
-    matchingSummaryEl.textContent = "CAMELOT · ±3% BPM";
-    matchingChipsEl.replaceChildren();
-    matchingChipsEl.hidden = true;
-    matchingNoteEl.textContent =
-      "Starte Tab-Capture für harmonische Camelot- & BPM-Empfehlungen (Track-Matches folgen in Phase 4).";
+const CAMELOT_RELATION_LABELS = Object.freeze({
+  same: "Identische Tonart",
+  "-1": "-1 Quintenzirkel",
+  "+1": "+1 Quintenzirkel",
+  parallel: "Paralleltonart",
+  energy_boost: "+2 Energy Boost",
+  any: "Tempo-Match",
+});
+
+function resetMatchState() {
+  matchClient.abort();
+  matchState = {
+    queryKey: null,
+    loading: false,
+    error: null,
+    matches: [],
+    anchorSource: null,
+    anchorBpm: null,
+    anchorKey: null,
+    anchorCamelot: null,
+    anchorGenre: null,
+    lockedTrackKey: null,
+    lockedTrackSource: null,
+    lockedHasBpm: false,
+    lastLiveBpm: null,
+    lastLiveKey: null,
+    lastFetchedAtMs: 0,
+    catalogSource: null,
+    catalogSize: 0,
+    totalCandidates: 0,
+    variationSeed: 0,
+    recentIds: [],
+  };
+}
+
+function getCurrentMatchParams() {
+  const bpm =
+    typeof currentAnalysisSnapshot?.bpm === "number" &&
+    Number.isFinite(currentAnalysisSnapshot.bpm) &&
+    currentAnalysisSnapshot.bpm > 0
+      ? currentAnalysisSnapshot.bpm
+      : null;
+  const key =
+    typeof currentAnalysisSnapshot?.key === "string" &&
+    currentAnalysisSnapshot.key.trim()
+      ? currentAnalysisSnapshot.key.trim()
+      : null;
+  const isTrackMatched =
+    currentTrackSnapshot?.state === TRACK_STATES.MATCHED ||
+    currentTrackSnapshot?.state === TRACK_STATES.COOLDOWN;
+  const genre =
+    isTrackMatched &&
+    typeof currentTrackSnapshot?.genre === "string" &&
+    currentTrackSnapshot.genre.trim()
+      ? currentTrackSnapshot.genre.trim()
+      : null;
+  const excludeTitle =
+    isTrackMatched &&
+    typeof currentTrackSnapshot?.title === "string" &&
+    currentTrackSnapshot.title.trim()
+      ? currentTrackSnapshot.title.trim()
+      : null;
+  const excludeArtist =
+    isTrackMatched &&
+    typeof currentTrackSnapshot?.artist === "string" &&
+    currentTrackSnapshot.artist.trim()
+      ? currentTrackSnapshot.artist.trim()
+      : null;
+  const trackSource = isTrackMatched ? currentTrackSnapshot?.source || null : null;
+  return { bpm, key, genre, excludeTitle, excludeArtist, trackSource };
+}
+
+function getTrackLockKey(params) {
+  if (!params?.excludeTitle || !params?.excludeArtist) {
+    return null;
+  }
+  return `${params.excludeTitle.toLowerCase()}|${params.excludeArtist.toLowerCase()}`;
+}
+
+function shouldFetchMatches(params) {
+  const trackKey = getTrackLockKey(params);
+  if (trackKey !== null) {
+    if (matchState.lockedTrackKey !== trackKey) {
+      return true;
+    }
+    if (
+      params.trackSource === "fingerprint" &&
+      matchState.lockedTrackSource !== "fingerprint"
+    ) {
+      return true;
+    }
+    if (
+      matchState.anchorSource === "live_analysis" &&
+      !matchState.lockedHasBpm &&
+      params.bpm !== null
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // Unrecognized track / DJ set: unlock when transitioning from a known track
+  if (matchState.lockedTrackKey !== null) {
+    return true;
+  }
+
+  if (matchState.lastFetchedAtMs === 0) {
+    return (
+      currentAnalysisSnapshot?.state === ANALYSIS_STATES.OK ||
+      (params.bpm !== null && params.key !== null)
+    );
+  }
+
+  if (Date.now() - matchState.lastFetchedAtMs < 6000) {
+    return false;
+  }
+
+  const bpmShifted =
+    params.bpm !== null &&
+    (matchState.lastLiveBpm === null ||
+      Math.abs(params.bpm - matchState.lastLiveBpm) >=
+        Math.max(3, matchState.lastLiveBpm * 0.03));
+  const keyChanged = Boolean(params.key && params.key !== matchState.lastLiveKey);
+  return bpmShifted || keyChanged;
+}
+
+function updateCatalogDiagnostics() {
+  if (!diagCatalogValueEl) {
+    return;
+  }
+  if (!matchState.catalogSource || matchState.catalogSize <= 0) {
+    diagCatalogValueEl.textContent = "—";
+    return;
+  }
+  const sourceLabel =
+    matchState.catalogSource === "sqlite" ? "SQLite DB" : "Seed";
+  const formattedSize = matchState.catalogSize.toLocaleString("de-DE");
+  const candidateSuffix =
+    matchState.totalCandidates > 0
+      ? ` · ${matchState.totalCandidates} Treffer`
+      : "";
+  const anchorSuffix =
+    matchState.anchorSource === "catalog_track" &&
+    typeof matchState.anchorBpm === "number"
+      ? ` · Anker: DB (${Math.round(matchState.anchorBpm)} BPM · ${matchState.anchorCamelot || "—"})`
+      : matchState.anchorSource === "live_analysis"
+        ? " · Anker: Live"
+        : "";
+  diagCatalogValueEl.textContent = `${sourceLabel} (${formattedSize} Tracks)${candidateSuffix}${anchorSuffix}`;
+}
+
+function renderMatchingListDom() {
+  const fragment = document.createDocumentFragment();
+
+  for (const item of matchState.matches) {
+    const row = document.createElement("li");
+    row.className = "match-row";
+    row.dataset.trackId = item.id;
+
+    const tile = document.createElement("div");
+    tile.className = "match-tile";
+    tile.dataset.relation = item.camelotRelation;
+    tile.setAttribute(
+      "title",
+      `${item.key} (${item.camelot}) — ${CAMELOT_RELATION_LABELS[item.camelotRelation] || "Harmonischer Match"}`
+    );
+    tile.textContent = item.camelot;
+    row.appendChild(tile);
+
+    const meta = document.createElement("div");
+    meta.className = "match-meta";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "match-title";
+    titleEl.textContent = item.title;
+    titleEl.setAttribute("title", item.title);
+
+    const subtitleText = `${item.artist} · ${item.genre}`;
+    const subtitleEl = document.createElement("span");
+    subtitleEl.className = "match-subtitle";
+    subtitleEl.textContent = subtitleText;
+    subtitleEl.setAttribute("title", subtitleText);
+
+    meta.appendChild(titleEl);
+    meta.appendChild(subtitleEl);
+    row.appendChild(meta);
+
+    const bpmRounded = item.bpm !== null ? Math.round(item.bpm) : "—";
+    const telemetry = document.createElement("span");
+    telemetry.className = "match-telemetry mono tabular";
+    telemetry.textContent = `${bpmRounded} · ${item.camelot}`;
+    const scorePct = Math.round(item.score * 100);
+    const deltaSign = item.bpmDelta > 0 ? "+" : "";
+    const deltaText =
+      item.bpmDelta !== 0 ? `${deltaSign}${Math.round(item.bpmDelta)} BPM` : "±0 BPM";
+    telemetry.setAttribute(
+      "title",
+      `Match ${scorePct}% · ${CAMELOT_RELATION_LABELS[item.camelotRelation] || item.camelot} · ${deltaText}`
+    );
+    row.appendChild(telemetry);
+
+    const linksWrap = document.createElement("div");
+    linksWrap.className = "match-links";
+    for (const platform of PLATFORM_ORDER) {
+      const safeUrl = item.links?.[platform];
+      if (!safeUrl) {
+        continue;
+      }
+      const platformMeta = PLATFORM_META[platform];
+      const anchor = document.createElement("a");
+      anchor.className = "platform-link";
+      anchor.dataset.platform = platform;
+      anchor.setAttribute("href", safeUrl);
+      anchor.setAttribute("target", "_blank");
+      anchor.setAttribute("rel", "noopener noreferrer");
+      anchor.setAttribute(
+        "aria-label",
+        `${item.title} von ${item.artist} auf ${platformMeta.label} öffnen`
+      );
+      anchor.setAttribute("title", `Auf ${platformMeta.label} öffnen`);
+      anchor.appendChild(createPlatformIconSvg(platform, document));
+      linksWrap.appendChild(anchor);
+    }
+    row.appendChild(linksWrap);
+
+    fragment.appendChild(row);
+  }
+
+  matchingListEl.replaceChildren(fragment);
+}
+
+async function triggerMatchFetch({ shuffle = false } = {}) {
+  const params = getCurrentMatchParams();
+  const nextQueryKey = buildMatchQueryKey(params);
+  if (!nextQueryKey) {
     return;
   }
 
-  const matches = getHarmonicMatches(analysisSnap?.key);
-  const bpmRange = computeBpmMatchRange(analysisSnap?.bpm);
+  const trackKey = getTrackLockKey(params);
+  let nextSeed = 0;
+  let excludeIds = [];
+  if (shuffle) {
+    nextSeed = matchState.variationSeed + 1;
+    const currentIds = matchState.matches.map((m) => m.id);
+    excludeIds = Array.from(new Set([...matchState.recentIds, ...currentIds])).slice(-48);
+  }
+
+  matchState = {
+    ...matchState,
+    queryKey: nextQueryKey,
+    loading: true,
+    error: null,
+    lockedTrackKey: trackKey,
+    lockedTrackSource: params.trackSource,
+    lockedHasBpm: params.bpm !== null,
+    lastLiveBpm: params.bpm,
+    lastLiveKey: params.key,
+    lastFetchedAtMs: Date.now(),
+    variationSeed: nextSeed,
+  };
+  renderMatchingSectionView();
+
+  const result = await matchClient.fetchMatches({
+    ...params,
+    excludeIds,
+    variationSeed: nextSeed,
+  });
+
+  if (result.stale) {
+    return;
+  }
+
+  if (!result.ok) {
+    matchState = {
+      ...matchState,
+      loading: false,
+      error: result.error || "Track-Matches konnten nicht geladen werden.",
+    };
+    renderMatchingSectionView();
+    return;
+  }
+
+  const nextRecentIds = shuffle
+    ? Array.from(
+        new Set([...excludeIds, ...result.matches.map((m) => m.id)])
+      ).slice(-48)
+    : result.matches.map((m) => m.id);
+
+  matchState = {
+    ...matchState,
+    loading: false,
+    error: null,
+    matches: result.matches,
+    anchorSource: result.anchorSource,
+    anchorBpm: result.anchorBpm,
+    anchorKey: result.anchorKey,
+    anchorCamelot: result.anchorCamelot,
+    anchorGenre: result.anchorGenre,
+    catalogSource: result.catalogSource,
+    catalogSize: result.catalogSize,
+    totalCandidates: result.totalCandidates,
+    recentIds: nextRecentIds,
+  };
+
+  if (result.anchorSource === "catalog_track") {
+    // Re-render hero badges & corridor with stable catalog reference values (lock is already set)
+    renderStudioUi();
+  } else {
+    renderMatchingSectionView();
+  }
+}
+
+function renderMatchingSectionView() {
+  updateCatalogDiagnostics();
+
+  const hasMatches = matchState.matches.length > 0;
+  const showShuffle = hasMatches || matchState.loading;
+  matchingShuffleBtnEl.hidden = !showShuffle;
+  matchingShuffleBtnEl.disabled = matchState.loading || !hasMatches;
+  matchingShuffleBtnEl.dataset.loading = matchState.loading ? "true" : "false";
+
+  if (hasMatches) {
+    renderMatchingListDom();
+    matchingListEl.hidden = false;
+    matchingChipsEl.hidden = true;
+    matchingNoteEl.hidden = true;
+    return;
+  }
+
+  matchingListEl.replaceChildren();
+  matchingListEl.hidden = true;
+  matchingChipsEl.hidden = matchingChipsEl.childElementCount === 0;
+  matchingNoteEl.hidden = false;
+
+  if (matchState.loading) {
+    matchingNoteEl.textContent = "Suche harmonisch passende Tracks…";
+  } else if (matchState.error) {
+    matchingNoteEl.textContent = matchState.error;
+  } else if (matchState.queryKey) {
+    matchingNoteEl.textContent =
+      "Keine passenden Tracks im aktuellen Korridor gefunden.";
+  }
+}
+
+function renderMatchingCard(analysisSnap, studioState) {
+  if (studioState === "idle" || studioState === "silent") {
+    resetMatchState();
+    matchingSummaryEl.textContent = "CAMELOT · ±3% BPM";
+    matchingChipsEl.replaceChildren();
+    matchingChipsEl.hidden = true;
+    matchingListEl.replaceChildren();
+    matchingListEl.hidden = true;
+    matchingShuffleBtnEl.hidden = true;
+    matchingShuffleBtnEl.disabled = true;
+    matchingShuffleBtnEl.dataset.loading = "false";
+    matchingNoteEl.hidden = false;
+    matchingNoteEl.textContent =
+      studioState === "silent"
+        ? "Kein Audiosignal – warte auf Musik für passende Track-Vorschläge."
+        : "Starte Tab-Capture für harmonische Camelot-, BPM- & Track-Empfehlungen.";
+    updateCatalogDiagnostics();
+    return;
+  }
+
+  const hasCatalogAnchor =
+    matchState.anchorSource === "catalog_track" &&
+    (matchState.anchorKey || typeof matchState.anchorBpm === "number");
+  const corridorKey = hasCatalogAnchor ? matchState.anchorKey : analysisSnap?.key;
+  const corridorBpm = hasCatalogAnchor ? matchState.anchorBpm : analysisSnap?.bpm;
+
+  const matches = getHarmonicMatches(corridorKey);
+  const bpmRange = computeBpmMatchRange(corridorBpm);
 
   const summaryParts = [];
   if (matches.length > 0) {
@@ -467,20 +861,21 @@ function renderMatchingCard(analysisSnap, studioState) {
   }
   matchingSummaryEl.textContent =
     summaryParts.length > 0 ? summaryParts.join(" · ") : "CAMELOT · ±3% BPM";
+  if (hasCatalogAnchor) {
+    matchingSummaryEl.setAttribute(
+      "title",
+      `Fester DB-Referenz-Anker (${matchState.anchorCamelot || "—"} · ${Math.round(corridorBpm || 0)} BPM)`
+    );
+  } else {
+    matchingSummaryEl.removeAttribute("title");
+  }
 
   const chipFragment = document.createDocumentFragment();
-  const relationTitles = Object.freeze({
-    "-1": "-1 Quintenzirkel",
-    same: "Identische Tonart",
-    "+1": "+1 Quintenzirkel",
-    parallel: "Paralleltonart",
-  });
-
   for (const match of matches) {
     const chip = document.createElement("span");
     chip.className = "match-chip";
     chip.dataset.relation = match.relation;
-    chip.title = relationTitles[match.relation] || match.code;
+    chip.title = CAMELOT_RELATION_LABELS[match.relation] || match.code;
     chip.textContent = `${match.code} · ${match.key}`;
     chipFragment.appendChild(chip);
   }
@@ -494,12 +889,27 @@ function renderMatchingCard(analysisSnap, studioState) {
   }
 
   matchingChipsEl.replaceChildren(chipFragment);
-  matchingChipsEl.hidden = matchingChipsEl.childElementCount === 0;
 
-  matchingNoteEl.textContent =
-    matchingChipsEl.childElementCount > 0
-      ? "Harmonic-Mixing-Korridor (Track-Vorschläge folgen in Phase 4)."
-      : "Warte auf verwertbares Tonart-/Tempo-Fenster für Camelot-Nachbarn…";
+  const params = getCurrentMatchParams();
+  const nextQueryKey = buildMatchQueryKey(params);
+  if (!nextQueryKey) {
+    resetMatchState();
+    matchingChipsEl.hidden = matchingChipsEl.childElementCount === 0;
+    matchingListEl.hidden = true;
+    matchingShuffleBtnEl.hidden = true;
+    matchingNoteEl.hidden = false;
+    matchingNoteEl.textContent =
+      "Warte auf verwertbares Tonart-/Tempo-Fenster für Track-Vorschläge…";
+    updateCatalogDiagnostics();
+    return;
+  }
+
+  if (shouldFetchMatches(params)) {
+    void triggerMatchFetch({ shuffle: false });
+    return;
+  }
+
+  renderMatchingSectionView();
 }
 
 function resolveSafeCoverUrl(rawUrl) {
@@ -609,6 +1019,11 @@ function renderStudioUi() {
     ? `${trackDiagBase} · ${currentTrackSnapshot.error}`
     : trackDiagBase;
 
+  const hasCatalogAnchor =
+    studioState !== "idle" &&
+    studioState !== "silent" &&
+    matchState.anchorSource === "catalog_track";
+
   if (studioState === "idle") {
     heroTitleEl.textContent = "BEREIT FÜR ANALYSE";
     heroTitleEl.removeAttribute("title");
@@ -657,13 +1072,16 @@ function renderStudioUi() {
 
     renderHeroCover(currentTrackSnapshot.coverUrl);
 
-    if (
+    const effectiveGenre =
       typeof currentTrackSnapshot.genre === "string" &&
       currentTrackSnapshot.genre.trim()
-    ) {
-      analysisGenreEl.textContent = currentTrackSnapshot.genre
-        .trim()
-        .toUpperCase();
+        ? currentTrackSnapshot.genre.trim()
+        : hasCatalogAnchor && matchState.anchorGenre
+          ? matchState.anchorGenre
+          : null;
+
+    if (effectiveGenre) {
+      analysisGenreEl.textContent = effectiveGenre.toUpperCase();
       genreBadgeEl.dataset.active = "true";
     } else {
       analysisGenreEl.textContent = "GENRE —";
@@ -714,8 +1132,15 @@ function renderStudioUi() {
     }
   }
 
-  // BPM + Beat Pulse
-  const rawBpm = currentAnalysisSnapshot?.bpm;
+  // BPM + Beat Pulse (prefer stable DB catalog anchor when available)
+  const liveBpm = currentAnalysisSnapshot?.bpm;
+  const rawBpm =
+    hasCatalogAnchor &&
+    typeof matchState.anchorBpm === "number" &&
+    Number.isFinite(matchState.anchorBpm) &&
+    matchState.anchorBpm > 0
+      ? matchState.anchorBpm
+      : liveBpm;
   const hasBpm =
     studioState !== "idle" &&
     typeof rawBpm === "number" &&
@@ -725,10 +1150,23 @@ function renderStudioUi() {
 
   if (roundedBpm !== null) {
     analysisBpmEl.textContent = `${roundedBpm} BPM`;
+    bpmBadgeEl.dataset.active = "true";
   } else if (studioState === "buffering") {
     analysisBpmEl.textContent = "SYNC…";
+    bpmBadgeEl.dataset.active = "true";
   } else {
-    analysisBpmEl.textContent = "— BPM";
+    analysisBpmEl.textContent = "BPM —";
+    bpmBadgeEl.dataset.active = "false";
+  }
+
+  if (hasCatalogAnchor && roundedBpm !== null) {
+    const liveInfo =
+      typeof liveBpm === "number" && Number.isFinite(liveBpm) && liveBpm > 0
+        ? ` (Live-DSP: ${Math.round(liveBpm)} BPM)`
+        : "";
+    bpmBadgeEl.setAttribute("title", `Fester DB-Referenzwert${liveInfo}`);
+  } else {
+    bpmBadgeEl.removeAttribute("title");
   }
 
   const shouldPulse =
@@ -743,12 +1181,26 @@ function renderStudioUi() {
     bpmBadgeEl.style.removeProperty("--bpm");
   }
 
-  // Key + Camelot
+  // Key + Camelot (prefer stable DB catalog anchor when available)
+  const effectiveKeyRaw =
+    hasCatalogAnchor && matchState.anchorKey
+      ? matchState.anchorKey
+      : currentAnalysisSnapshot?.key;
   const formattedKey =
     studioState !== "idle" && studioState !== "silent"
-      ? formatKeyWithCamelot(currentAnalysisSnapshot?.key)
+      ? formatKeyWithCamelot(effectiveKeyRaw)
       : null;
-  analysisKeyEl.textContent = formattedKey || "— KEY";
+  analysisKeyEl.textContent = formattedKey || "KEY —";
+  keyBadgeEl.dataset.active = formattedKey ? "true" : "false";
+
+  if (hasCatalogAnchor && formattedKey) {
+    const liveKeyInfo = currentAnalysisSnapshot?.key
+      ? ` (Live-DSP: ${currentAnalysisSnapshot.key})`
+      : "";
+    keyBadgeEl.setAttribute("title", `Fester DB-Referenzwert${liveKeyInfo}`);
+  } else {
+    keyBadgeEl.removeAttribute("title");
+  }
 
   // Confidence bar + breakdown tooltip
   const rawConf = currentAnalysisSnapshot?.confidence;
@@ -780,9 +1232,17 @@ function renderStudioUi() {
     const bpmPart = hasBpmConf
       ? `BPM: ${Math.max(0, Math.min(100, Math.round(bpmConf * 100)))}%`
       : "BPM: —";
-    confidenceTooltipEl.textContent = `${keyPart} · ${bpmPart}`;
+    const anchorPrefix =
+      hasCatalogAnchor && typeof liveBpm === "number" && Number.isFinite(liveBpm)
+        ? `DB-Referenz · Live: ${Math.round(liveBpm)} BPM · `
+        : hasCatalogAnchor
+          ? "DB-Referenz · "
+          : "";
+    confidenceTooltipEl.textContent = `${anchorPrefix}${keyPart} · ${bpmPart}`;
   } else {
-    confidenceTooltipEl.textContent = "Analyse-Konfidenz";
+    confidenceTooltipEl.textContent = hasCatalogAnchor
+      ? "DB-Referenz aktiv"
+      : "Analyse-Konfidenz";
   }
 
   // Capture telemetry line
@@ -1062,7 +1522,13 @@ async function init() {
   identifyBtnEl.addEventListener("click", () => {
     void handleIdentifyClick();
   });
-  window.addEventListener("pagehide", disconnectVuPort);
+  matchingShuffleBtnEl.addEventListener("click", () => {
+    void triggerMatchFetch({ shuffle: true });
+  });
+  window.addEventListener("pagehide", () => {
+    disconnectVuPort();
+    matchClient.abort();
+  });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") {
