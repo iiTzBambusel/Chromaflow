@@ -38,7 +38,10 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 ### 1. Abhängigkeiten installieren
 In WSL2 (Ubuntu):
 ```bash
-pip install fastapi uvicorn httpx pytest numpy python-multipart librosa scipy playwright shazamio --break-system-packages
+# Entwicklung & Tests (inkl. pytest + Playwright):
+pip install -r requirements-dev.txt --break-system-packages
+# Nur Backend-Laufzeit (z. B. ohne Test-Suite):
+# pip install -r requirements.txt --break-system-packages
 python3 -m playwright install chromium
 sudo env HOME="$HOME" python3 -m playwright install-deps chromium
 ```

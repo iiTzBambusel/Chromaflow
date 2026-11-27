@@ -100,7 +100,7 @@ def check_dependencies() -> bool:
             all_ok = False
 
     if missing_required:
-        fix_cmd = f"pip install {' '.join(missing_required)} --break-system-packages"
+        fix_cmd = "pip install -r requirements-dev.txt --break-system-packages"
         print(f"    {YELLOW}Fix with:{RESET} {BOLD}{fix_cmd}{RESET}")
 
     for pkg in OPTIONAL_FUTURE_PACKAGES:

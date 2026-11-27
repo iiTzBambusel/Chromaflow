@@ -147,3 +147,44 @@ def test_markdown_relative_links_resolve_to_existing_files() -> None:
                 broken.append(f"{md_path.relative_to(REPO_ROOT)} -> {raw_target}")
 
     assert broken == [], "Broken relative Markdown links:\n" + "\n".join(broken)
+
+
+def _normalize_pkg_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name.strip()).lower()
+
+
+def _parse_requirements_packages(req_path: Path) -> set[str]:
+    packages: set[str] = set()
+    for raw_line in req_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith(("-r ", "--requirement ")):
+            nested_rel = line.split(maxsplit=1)[1].strip()
+            packages.update(_parse_requirements_packages((req_path.parent / nested_rel).resolve()))
+            continue
+        pkg_match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        assert pkg_match is not None, f"Unparseable requirement line in {req_path.name}: {raw_line!r}"
+        packages.add(_normalize_pkg_name(pkg_match.group(1)))
+    return packages
+
+
+def test_requirements_files_sync_with_doctor_required_packages() -> None:
+    """Verify requirements.txt and requirements-dev.txt stay in sync with doctor.py."""
+    from scripts.doctor import REQUIRED_PACKAGES
+
+    runtime_req = REPO_ROOT / "requirements.txt"
+    dev_req = REPO_ROOT / "requirements-dev.txt"
+    assert runtime_req.is_file(), "requirements.txt must exist."
+    assert dev_req.is_file(), "requirements-dev.txt must exist."
+    assert "-r requirements.txt" in dev_req.read_text(encoding="utf-8")
+
+    runtime_pkgs = _parse_requirements_packages(runtime_req)
+    dev_pkgs = _parse_requirements_packages(dev_req)
+    doctor_pkgs = {_normalize_pkg_name(pkg) for pkg in REQUIRED_PACKAGES}
+
+    assert dev_pkgs == doctor_pkgs, (
+        f"requirements-dev.txt {sorted(dev_pkgs)} != doctor.py REQUIRED_PACKAGES {sorted(doctor_pkgs)}"
+    )
+    assert "pytest" not in runtime_pkgs and "playwright" not in runtime_pkgs
+    assert {"pytest", "playwright"}.issubset(dev_pkgs - runtime_pkgs)

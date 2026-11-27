@@ -1,0 +1,4 @@
+# Chromaflow Full Development & Test Dependencies (WSL2)
+-r requirements.txt
+pytest
+playwright

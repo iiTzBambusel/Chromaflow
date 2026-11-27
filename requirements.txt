@@ -1,0 +1,10 @@
+# Chromaflow Backend Runtime Dependencies (WSL2 / Docker)
+fastapi
+pydantic
+uvicorn
+httpx
+numpy
+python-multipart
+librosa
+scipy
+shazamio
