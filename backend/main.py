@@ -23,12 +23,17 @@ from backend.buffer import (
     validate_session_id,
 )
 from backend.dsp import AudioAnalysisError, analyze_audio_samples_with_scores
+from backend.matching import TrackMatchingEngine
 from backend.metadata import CoverProxyCache, CoverProxyError, TrackRecognitionService
 from backend.schemas import (
     AnalyzeResponse,
     HealthResponse,
     IdentifyRequest,
     IdentifyResponse,
+    MatchedTrack,
+    MatchRequest,
+    MatchResponse,
+    PlatformLinks,
     SessionResetResponse,
 )
 
@@ -52,6 +57,7 @@ app = FastAPI(
 buffer_manager = AudioBufferManager()
 cover_proxy_cache = CoverProxyCache()
 track_service = TrackRecognitionService(cover_cache=cover_proxy_cache)
+matching_engine = TrackMatchingEngine()
 
 _metadata_logger = logging.getLogger("chromaflow.metadata")
 if not _metadata_logger.handlers:
@@ -312,6 +318,56 @@ async def identify_track(payload: IdentifyRequest) -> IdentifyResponse:
             tab_title=payload.tab_title,
             force=payload.force,
         )
+
+
+@app.post("/api/matches", response_model=MatchResponse)
+async def find_matching_tracks(payload: MatchRequest) -> MatchResponse:
+    """Recommends harmonically and rhythmically compatible tracks with platform links."""
+    result = await asyncio.to_thread(
+        matching_engine.find_matches,
+        bpm=payload.bpm,
+        key=payload.key,
+        genre=payload.genre,
+        exclude_title=payload.exclude_title,
+        exclude_artist=payload.exclude_artist,
+        exclude_ids=payload.exclude_ids,
+        bpm_tolerance=payload.bpm_tolerance,
+        limit=payload.limit,
+        variation_seed=payload.variation_seed,
+    )
+    return MatchResponse(
+        status=result.status,  # type: ignore[arg-type]
+        anchor_source=result.anchor_source,
+        anchor_track_id=result.anchor_track_id,
+        anchor_genre=result.anchor_genre,
+        query_bpm=result.query_bpm,
+        query_key=result.query_key,
+        query_camelot=result.query_camelot,
+        compatible_camelots=result.compatible_camelots,
+        bpm_min=result.bpm_min,
+        bpm_max=result.bpm_max,
+        catalog_source=result.catalog_source,
+        catalog_size=result.catalog_size,
+        total_candidates=result.total_candidates,
+        matches=[
+            MatchedTrack(
+                id=item.track.track_id,
+                title=item.track.title,
+                artist=item.track.artist,
+                bpm=round(item.track.bpm, 1),
+                key=item.track.key,
+                camelot=item.track.camelot,
+                genre=item.track.genre,
+                popularity=item.track.popularity,
+                score=item.score,
+                camelot_relation=item.camelot_relation,
+                bpm_delta=item.bpm_delta,
+                cover_url=item.track.cover_url,
+                links=PlatformLinks(**item.links),
+            )
+            for item in result.matches
+        ],
+    )
 
 
 @app.get("/api/cover/{cover_id}")

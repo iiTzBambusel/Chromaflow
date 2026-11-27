@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Chromaflow local track catalog databases & downloaded datasets
+data/*.db
+data/*.db-*
+data/*.csv
+data/*.tmp

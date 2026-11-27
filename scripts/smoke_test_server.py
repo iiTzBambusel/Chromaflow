@@ -32,6 +32,7 @@ from backend.synth import generate_chord, generate_click_track, to_wav_bytes
 BASE_URL = "http://127.0.0.1:8000"
 HEALTH_URL = f"{BASE_URL}/health"
 ANALYZE_URL = f"{BASE_URL}/api/analyze"
+MATCHES_URL = f"{BASE_URL}/api/matches"
 EXPECTED_HEALTH = {"status": "ok", "service": "chromaflow-backend"}
 VALID_EXT_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 EVIL_ORIGIN = "https://evil.example"
@@ -119,6 +120,29 @@ def _verify_live_analyze_and_security(label: str, wav_bytes: bytes) -> None:
     print(
         f"✔ {label} (/api/analyze): HTTP 200, key={payload['key']}, "
         f"bpm={payload['bpm']}, duration={payload['duration']}"
+    )
+
+    match_body = json.dumps(
+        {"bpm": payload["bpm"], "key": payload["key"], "genre": "Tech House", "limit": 5}
+    ).encode("utf-8")
+    req_matches = urllib.request.Request(
+        MATCHES_URL,
+        data=match_body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Origin": VALID_EXT_ORIGIN,
+        },
+    )
+    with urllib.request.urlopen(req_matches, timeout=10.0) as mresp:
+        if mresp.status != 200:
+            raise AssertionError(f"{label}: expected HTTP 200 from /api/matches, got {mresp.status}")
+        mpayload = json.loads(mresp.read().decode("utf-8"))
+    if mpayload.get("status") != "ok" or not mpayload.get("matches"):
+        raise AssertionError(f"{label}: unexpected /api/matches payload: {mpayload}")
+    print(
+        f"✔ {label} (/api/matches): HTTP 200, source={mpayload['catalog_source']} "
+        f"({mpayload['catalog_size']} tracks), returned={len(mpayload['matches'])}"
     )
 
     req_evil = urllib.request.Request(
