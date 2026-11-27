@@ -32,6 +32,21 @@ Ausgearbeitete Produkt-, UX- und Technik-Ideen abseits der verbindlichen Phasen-
   - **Key-Hygiene & authentifizierte Cover:** Der API-Key liegt ausschließlich in `chrome.storage.local` (niemals in `chrome.storage.sync` oder URL-Query-Parametern). Da `<img>`-Tags keine Custom-Header senden können, lädt [popup.js](../extension/popup.js) geschützte Cover-Thumbnails per `fetch(..., { headers: { "X-Chromaflow-Token": ... } })` → `Blob` → `URL.createObjectURL(...)` inkl. sauberem `URL.revokeObjectURL(...)`-Cleanup.
   - **Dynamische Backend-URL:** Alle Extension-Kontexte ([background.js](../extension/background.js), [offscreen.js](../extension/offscreen.js), [analysis_dispatcher.js](../extension/offscreen/analysis_dispatcher.js), [track_recognizer.js](../extension/offscreen/track_recognizer.js), [popup.js](../extension/popup.js)) beziehen URL & Key zentral mit Fallback auf `http://localhost:8000` (inkl. dynamischer `validateCoverProxyUrl`-Prüfung und [SECURITY.md](SECURITY.md)-Anbindung).
 
+### IDEA-05: Song-Verlauf (History), Offline-Match-Cache & Vollbild-Tab
+- **Status:** `Ausgearbeitet`
+- **Priorität:** `Mittel`
+- **Bezug:** `Nach Phase 5 / Etappe 5.1 (Post-v1.0-Ausbau)`
+- **Problem & Zielbild:** Aktuell verschwinden erkannte Songs samt ihren Matching-Tracks aus dem Popup, sobald der nächste Track im Tab beginnt oder `[ STOP CAPTURE ]` geklickt wird. Ziel ist eine kompakte **Song-Verlaufsansicht** direkt im Popup (mit den **10 zuletzt erkannten Songs** inklusive jeweils bis zu **10 gespeicherten Matching-Tracks**) sowie die Option, denselben Verlauf im **Vollbild-Browser-Tab (`extension/history.html`)** zu öffnen.
+- **Abgestimmter Ansatz:**
+  - **Genereller Tab-Switch im Popup (`[ LIVE ]` | `[ VERLAUF ]`):** Eine schmale Studio-Tab-Leiste unter dem Header tauscht die komplette Live-Ansicht gegen den Verlauf (und zurück); laufendes Tab-Capture läuft im Hintergrund unterbrechungsfrei weiter. Im Verlaufs-Header sitzen `↗ Im Tab öffnen` und `Verlauf leeren`.
+  - **Klickbare Liste & Detail-Ansicht im Popup:** Zeigt bis zu `10` deduplizierte Verlauf-Songs (Camelot-Kachel, Titel, Artist, `BPM · Camelot`, Zeitstempel, Einzel-Löschen). Ein Klick öffnet die Detail-Ansicht: oben fixiert der ausgewählte Song als kompakte Hero-Karte (Titel, Artist, feste BPM, Key/Camelot, Genre, eigene Plattform-Links + `← Zurück`), darunter scrollbar seine bis zu `10` Matching-Tracks (inkl. Plattform-Icons & optionalem **Shuffle-Button (`↻`)** bei erreichbarem Backend).
+  - **Vollbild-Tab (`extension/history.html`):** Öffnet per `chrome.tabs.create(...)` eine eigene Dark-Studio-Seite ([STYLEGUIDE.md](STYLEGUIDE.md)) im Split-Layout (links 10 Songs, rechts ausgewählter Song + Matches), ohne dass das Popup beim Öffnen externer Links automatisch schließt.
+  - **Offline-fähiger Ringpuffer (`chrome.storage.local`):** Speichert maximal `10` Songs × bis zu `10` gecachte Matches (~30–80 KB JSON) inklusive eigener Plattform-Links, sodass Verlauf und Empfehlungen auch bei gestopptem Backend komplett lesbar und anklickbar bleiben.
+- **Architektur- & Security-Hinweise:**
+  - **Least-Privilege (`0` neue Permissions):** `storage` ist bereits in [manifest.json](../extension/manifest.json) vorhanden; `chrome.tabs.create` für eigene Extension-Seiten benötigt kein `"tabs"`.
+  - **XSS- & CSP-Schutz:** Popup-Verlauf und `history.html` rendern ausschließlich via `textContent`, `createElement` und `createElementNS` (kein `innerHTML`, nur lokale WOFF2-Fonts) und prüfen beim Lesen **alle** gecachten Plattform-URLs erneut gegen `validatePlatformUrl()` in [platform_links.js](../extension/shared/platform_links.js).
+  - **Kein Base64-Cover-Bloat:** Statt kurzlebiger `/api/cover/{id}`-URLs oder Base64-Blobs nutzt der Verlauf lokale Camelot-Kacheln bzw. das Studio-SVG.
+
 ---
 
 ## Someday / Maybe
