@@ -38,7 +38,9 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
 
 1. **Automatisiert Testen & Ergebnis vorlegen:**
    - Jedes Backend-Feature (Audio-Funktionen, Endpunkte, mathematische Berechnungen) muss durch automatisierte Tests (z. B. `pytest` oder isolierte Test-Routinen mit synthetischen Test-Tönen) abgesichert sein.
-   - **Regel:** Führe die Tests aus und zeige das vollständige Testergebnis unaufgefordert im Chat.
+    - Für UI-Änderungen, Frontend-Logik und Extension-Tests steht der `chrome-devtools` MCP-Server (verbunden mit Brave auf Port 9222) zur Verfügung.
+    - Verifiziere Änderungen an HTML, CSS oder JavaScript selbstständig im laufenden Browser: Seite/Extension neu laden, Console-Errors und Network-Requests prüfen und das visuelle Ergebnis per Screenshot kontrollieren, bevor du eine Aufgabe als erledigt meldest.
+   - **Regel:** Führe die Tests aus und zeige das Testergebnis unaufgefordert im Chat.
 2. **Dokumentation aktuell & konsistent halten:**
    - Bei jeder Änderung, die neue Abhängigkeiten (`pip`, System-Pakete wie `ffmpeg`), geänderte Endpunkte, Konfigurationsschritte oder neue Extension-Funktionen mit sich bringt, wird die `README.md` **im selben Schritt** aktualisiert.
    - Relevante theoretische Hintergründe und programmtechnische Code-Analysen werden in `docs/concepts/` dokumentiert bzw. ergänzt.
