@@ -124,7 +124,10 @@ export function createMatchClient({
     const mySeq = ++requestSeq;
     const controller = new AbortController();
     activeController = controller;
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(timeoutMs),
+    ]);
 
     const payload = {
       bpm: typeof bpm === "number" && Number.isFinite(bpm) && bpm > 0 ? bpm : null,
@@ -146,7 +149,7 @@ export function createMatchClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         cache: "no-store",
-        signal: controller.signal,
+        signal,
       });
 
       if (mySeq !== requestSeq) {
@@ -218,12 +221,11 @@ export function createMatchClient({
         ok: false,
         stale: false,
         error:
-          err?.name === "AbortError"
+          err?.name === "TimeoutError" || err?.name === "AbortError"
             ? "Track-Matches Zeitüberschreitung."
             : "Track-Matches konnten nicht geladen werden.",
       };
     } finally {
-      clearTimeout(timeoutId);
       if (activeController === controller) {
         activeController = null;
       }

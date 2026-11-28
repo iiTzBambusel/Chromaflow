@@ -147,13 +147,18 @@ async function stopActiveCapture() {
   return { ok: true };
 }
 
-async function handleUnexpectedStreamEnded(tabId) {
-  let sessionToStop = null;
-  if (activeSession && (tabId == null || activeSession.tabId === tabId)) {
-    sessionToStop = activeSession;
+async function handleUnexpectedStreamEnded(tabId, sessionRef = null) {
+  await enqueue(async () => {
+    const matchesSession = sessionRef
+      ? activeSession === sessionRef
+      : Boolean(activeSession && (tabId == null || activeSession.tabId === tabId));
+
+    if (!matchesSession) {
+      return;
+    }
+
+    const sessionToStop = activeSession;
     activeSession = null;
-  }
-  if (sessionToStop) {
     disconnectAllVuPorts();
     sessionToStop.trackRecognizer?.stop();
     try {
@@ -162,17 +167,21 @@ async function handleUnexpectedStreamEnded(tabId) {
       // Ignore dispatcher cleanup errors on unexpected stream end
     }
     sessionToStop.pcmBuffer?.clear();
-  }
-  try {
-    await chrome.runtime.sendMessage({
-      target: MSG_TARGETS.BACKGROUND,
-      type: MSG_TYPES.CAPTURE_ENDED,
-      tabId: tabId ?? null,
-      reason: "Audio-Stream des Tabs wurde beendet.",
-    });
-  } catch {
-    // Background worker may already have stopped the session or closed the offscreen document
-  }
+    if (sessionToStop.graph) {
+      await sessionToStop.graph.dispose();
+    }
+
+    try {
+      await chrome.runtime.sendMessage({
+        target: MSG_TARGETS.BACKGROUND,
+        type: MSG_TYPES.CAPTURE_ENDED,
+        tabId: tabId ?? null,
+        reason: "Audio-Stream des Tabs wurde beendet.",
+      });
+    } catch {
+      // Background worker may already have stopped the session or closed the offscreen document
+    }
+  });
 }
 
 async function startCaptureFromStreamId(streamId, tabId, tabTitle = null) {
@@ -208,10 +217,11 @@ async function startCaptureFromStreamId(streamId, tabId, tabTitle = null) {
 
   let pcmBuffer = null;
   let graph;
+  let sessionRef = null;
   try {
     graph = await createCaptureAudioGraph(mediaStream, {
       onTrackEnded: () => {
-        void handleUnexpectedStreamEnded(normalizedTabId);
+        void handleUnexpectedStreamEnded(normalizedTabId, sessionRef);
       },
       onPcmChunk: (chunk, sampleRate) => {
         if (!pcmBuffer) {
@@ -260,7 +270,7 @@ async function startCaptureFromStreamId(streamId, tabId, tabTitle = null) {
     },
   });
 
-  activeSession = {
+  sessionRef = {
     tabId: normalizedTabId,
     tabTitle: typeof tabTitle === "string" ? tabTitle : null,
     graph,
@@ -270,6 +280,7 @@ async function startCaptureFromStreamId(streamId, tabId, tabTitle = null) {
     lastAnalysis: null,
     lastTrack: null,
   };
+  activeSession = sessionRef;
   dispatcher.start();
   startVuMeterLoopIfNeeded();
 
@@ -349,6 +360,17 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 });
 
+function respondAsync(sendResponse, task, onError) {
+  void (async () => {
+    try {
+      sendResponse(await task());
+    } catch (err) {
+      sendResponse(onError(err));
+    }
+  })();
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) {
     return false;
@@ -359,19 +381,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === MSG_TYPES.OFFSCREEN_START_CAPTURE) {
-    enqueue(() =>
-      startCaptureFromStreamId(message.streamId, message.tabId, message.tabTitle)
-    )
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error:
-            err?.message ||
-            "Unbekannter Fehler beim Starten des Offscreen-Captures.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () =>
+        enqueue(() =>
+          startCaptureFromStreamId(
+            message.streamId,
+            message.tabId,
+            message.tabTitle
+          )
+        ),
+      (err) => ({
+        ok: false,
+        error:
+          err?.message ||
+          "Unbekannter Fehler beim Starten des Offscreen-Captures.",
+      })
+    );
   }
 
   if (message?.type === MSG_TYPES.OFFSCREEN_UPDATE_TAB_TITLE) {
@@ -390,35 +416,35 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     const sessionRef = activeSession;
-    sessionRef.trackRecognizer
-      .identifyNow({ force: Boolean(message.force) })
-      .then((snapshot) => {
+    return respondAsync(
+      sendResponse,
+      async () => {
+        const snapshot = await sessionRef.trackRecognizer.identifyNow({
+          force: Boolean(message.force),
+        });
         if (activeSession === sessionRef && snapshot) {
           sessionRef.lastTrack = snapshot;
         }
-        sendResponse({ ok: true, snapshot });
+        return { ok: true, snapshot };
+      },
+      (err) => ({
+        ok: false,
+        error: err?.message || "Track-Erkennung fehlgeschlagen.",
       })
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error: err?.message || "Track-Erkennung fehlgeschlagen.",
-        })
-      );
-    return true;
+    );
   }
 
   if (message?.type === MSG_TYPES.OFFSCREEN_STOP_CAPTURE) {
-    enqueue(() => stopActiveCapture())
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error:
-            err?.message ||
-            "Unbekannter Fehler beim Stoppen des Offscreen-Captures.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => enqueue(() => stopActiveCapture()),
+      (err) => ({
+        ok: false,
+        error:
+          err?.message ||
+          "Unbekannter Fehler beim Stoppen des Offscreen-Captures.",
+      })
+    );
   }
 
   if (message?.type === MSG_TYPES.OFFSCREEN_GET_STATUS) {

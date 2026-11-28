@@ -58,6 +58,7 @@ const keyBadgeEl = document.getElementById("key-badge");
 const analysisKeyEl = document.getElementById("analysis-key");
 const genreBadgeEl = document.getElementById("genre-badge");
 const analysisGenreEl = document.getElementById("analysis-genre");
+const confidenceRowEl = document.getElementById("confidence-row");
 const confidenceTrackEl = document.getElementById("confidence-track");
 const confidenceFillEl = document.getElementById("confidence-fill");
 const analysisConfidenceEl = document.getElementById("analysis-confidence");
@@ -137,6 +138,15 @@ let lastHealthState = null;
 
 let vuPort = null;
 let vuSegments = [];
+let vuRafId = null;
+let pendingVuSample = null;
+let lastVuLitCount = -1;
+let lastVuPeakIdx = -2;
+let lastVuAriaDb = null;
+let lastVuDbText = null;
+let lastRenderedMatchesRef = null;
+let lastRenderedChipsKey = null;
+let captureActionPending = false;
 const peakHold = createPeakHoldState({
   holdTicks: 12,
   decayPerTick: 1,
@@ -205,6 +215,10 @@ function setDrawerOpen(open) {
 function buildVuMeterSegments() {
   const fragment = document.createDocumentFragment();
   vuSegments = [];
+  lastVuLitCount = -1;
+  lastVuPeakIdx = -2;
+  lastVuAriaDb = null;
+  lastVuDbText = null;
   for (let i = 0; i < VU_SEGMENT_COUNT; i += 1) {
     const seg = document.createElement("span");
     seg.className = "vu-seg";
@@ -215,6 +229,29 @@ function buildVuMeterSegments() {
     fragment.appendChild(seg);
   }
   vuMeterEl.replaceChildren(fragment);
+}
+
+function cancelPendingVuRender() {
+  if (vuRafId !== null) {
+    cancelAnimationFrame(vuRafId);
+    vuRafId = null;
+  }
+  pendingVuSample = null;
+}
+
+function scheduleVuRender(sample) {
+  pendingVuSample = sample;
+  if (vuRafId !== null) {
+    return;
+  }
+  vuRafId = requestAnimationFrame(() => {
+    vuRafId = null;
+    const next = pendingVuSample;
+    pendingVuSample = null;
+    if (next) {
+      renderVuLevel(next);
+    }
+  });
 }
 
 function renderVuLevel({ rms = 0, db = VU_MIN_DB, active = false } = {}) {
@@ -233,22 +270,46 @@ function renderVuLevel({ rms = 0, db = VU_MIN_DB, active = false } = {}) {
     peakHold.reset();
   }
 
-  for (let i = 0; i < vuSegments.length; i += 1) {
-    const seg = vuSegments[i];
-    seg.dataset.active = i < litCount ? "true" : "false";
-    seg.dataset.peak = i === peakIdx ? "true" : "false";
+  if (
+    lastVuLitCount === -1 ||
+    litCount !== lastVuLitCount ||
+    peakIdx !== lastVuPeakIdx
+  ) {
+    for (let i = 0; i < vuSegments.length; i += 1) {
+      const seg = vuSegments[i];
+      const nextActive = i < litCount ? "true" : "false";
+      const nextPeak = i === peakIdx ? "true" : "false";
+      if (seg.dataset.active !== nextActive) {
+        seg.dataset.active = nextActive;
+      }
+      if (seg.dataset.peak !== nextPeak) {
+        seg.dataset.peak = nextPeak;
+      }
+    }
+    lastVuLitCount = litCount;
+    lastVuPeakIdx = peakIdx;
   }
 
   const displayedDb = active ? Math.max(VU_MIN_DB, Math.min(0, safeDb)) : VU_MIN_DB;
-  vuMeterEl.setAttribute("aria-valuenow", String(Math.round(displayedDb)));
-  vuDbEl.textContent = dbDisplaySmoother.update(displayedDb, {
+  const roundedAriaDb = Math.round(displayedDb);
+  if (roundedAriaDb !== lastVuAriaDb) {
+    vuMeterEl.setAttribute("aria-valuenow", String(roundedAriaDb));
+    lastVuAriaDb = roundedAriaDb;
+  }
+
+  const nextDbText = dbDisplaySmoother.update(displayedDb, {
     active,
     rms,
     nowMs: performance.now(),
   });
+  if (nextDbText !== lastVuDbText) {
+    vuDbEl.textContent = nextDbText;
+    lastVuDbText = nextDbText;
+  }
 }
 
 function disconnectVuPort() {
+  cancelPendingVuRender();
   if (vuPort) {
     try {
       vuPort.disconnect();
@@ -272,7 +333,7 @@ function ensureVuPortConnected() {
       if (vuPort !== port || message?.type !== "vu-level") {
         return;
       }
-      renderVuLevel({
+      scheduleVuRender({
         rms: message.rms,
         db: message.db,
         active: !message.silent,
@@ -285,10 +346,12 @@ function ensureVuPortConnected() {
       if (vuPort === port) {
         vuPort = null;
       }
+      cancelPendingVuRender();
       renderVuLevel({ rms: 0, db: VU_MIN_DB, active: false });
     });
   } catch {
     vuPort = null;
+    cancelPendingVuRender();
     renderVuLevel({ rms: 0, db: VU_MIN_DB, active: false });
   }
 }
@@ -801,14 +864,20 @@ function renderMatchingSectionView() {
   matchingShuffleBtnEl.dataset.loading = matchState.loading ? "true" : "false";
 
   if (hasMatches) {
-    renderMatchingListDom();
+    if (lastRenderedMatchesRef !== matchState.matches) {
+      renderMatchingListDom();
+      lastRenderedMatchesRef = matchState.matches;
+    }
     matchingListEl.hidden = false;
     matchingChipsEl.hidden = true;
     matchingNoteEl.hidden = true;
     return;
   }
 
-  matchingListEl.replaceChildren();
+  if (lastRenderedMatchesRef !== null || matchingListEl.childElementCount > 0) {
+    matchingListEl.replaceChildren();
+    lastRenderedMatchesRef = null;
+  }
   matchingListEl.hidden = true;
   matchingChipsEl.hidden = matchingChipsEl.childElementCount === 0;
   matchingNoteEl.hidden = false;
@@ -826,6 +895,8 @@ function renderMatchingSectionView() {
 function renderMatchingCard(analysisSnap, studioState) {
   if (studioState === "idle" || studioState === "silent") {
     resetMatchState();
+    lastRenderedMatchesRef = null;
+    lastRenderedChipsKey = null;
     matchingSummaryEl.textContent = "CAMELOT · ±3% BPM";
     matchingChipsEl.replaceChildren();
     matchingChipsEl.hidden = true;
@@ -870,25 +941,31 @@ function renderMatchingCard(analysisSnap, studioState) {
     matchingSummaryEl.removeAttribute("title");
   }
 
-  const chipFragment = document.createDocumentFragment();
-  for (const match of matches) {
-    const chip = document.createElement("span");
-    chip.className = "match-chip";
-    chip.dataset.relation = match.relation;
-    chip.title = CAMELOT_RELATION_LABELS[match.relation] || match.code;
-    chip.textContent = `${match.code} · ${match.key}`;
-    chipFragment.appendChild(chip);
-  }
+  const chipsKey = `${matches.map((m) => m.code).join(",")}|${
+    bpmRange ? `${bpmRange.tolerancePercent}:${bpmRange.min}-${bpmRange.max}` : ""
+  }`;
+  if (chipsKey !== lastRenderedChipsKey) {
+    const chipFragment = document.createDocumentFragment();
+    for (const match of matches) {
+      const chip = document.createElement("span");
+      chip.className = "match-chip";
+      chip.dataset.relation = match.relation;
+      chip.title = CAMELOT_RELATION_LABELS[match.relation] || match.code;
+      chip.textContent = `${match.code} · ${match.key}`;
+      chipFragment.appendChild(chip);
+    }
 
-  if (bpmRange) {
-    const bpmChip = document.createElement("span");
-    bpmChip.className = "match-chip match-chip--bpm";
-    bpmChip.title = "Harmonischer Tempo-Korridor (±3 %)";
-    bpmChip.textContent = `±${bpmRange.tolerancePercent}% · ${bpmRange.min}–${bpmRange.max} BPM`;
-    chipFragment.appendChild(bpmChip);
-  }
+    if (bpmRange) {
+      const bpmChip = document.createElement("span");
+      bpmChip.className = "match-chip match-chip--bpm";
+      bpmChip.title = "Harmonischer Tempo-Korridor (±3 %)";
+      bpmChip.textContent = `±${bpmRange.tolerancePercent}% · ${bpmRange.min}–${bpmRange.max} BPM`;
+      chipFragment.appendChild(bpmChip);
+    }
 
-  matchingChipsEl.replaceChildren(chipFragment);
+    matchingChipsEl.replaceChildren(chipFragment);
+    lastRenderedChipsKey = chipsKey;
+  }
 
   const params = getCurrentMatchParams();
   const nextQueryKey = buildMatchQueryKey(params);
@@ -950,6 +1027,9 @@ function renderHeroCover(coverUrl) {
   const img = existingImg || document.createElement("img");
   img.id = "hero-cover-img";
   img.className = "cover-img";
+  img.width = 64;
+  img.height = 64;
+  img.decoding = "async";
   img.alt = "Album-Cover";
   img.setAttribute("src", safeUrl);
   img.onerror = () => {
@@ -1212,7 +1292,10 @@ function renderStudioUi() {
       : null;
 
   analysisConfidenceEl.textContent = confPct !== null ? `${confPct}%` : "—";
-  confidenceFillEl.style.width = `${confPct ?? 0}%`;
+  confidenceFillEl.style.setProperty(
+    "--confidence",
+    String((confPct ?? 0) / 100)
+  );
   confidenceTrackEl.setAttribute("aria-valuenow", String(confPct ?? 0));
 
   const keyConf = currentAnalysisSnapshot?.keyConfidence;
@@ -1255,11 +1338,16 @@ function renderStudioUi() {
   // Notice / Error banner
   if (noticeKind && noticeText) {
     captureErrorEl.textContent = noticeText;
+    captureErrorEl.setAttribute(
+      "role",
+      noticeKind === "error" ? "alert" : "status"
+    );
     captureErrorEl.classList.toggle("hint-box--error", noticeKind === "error");
     captureErrorEl.classList.toggle("hint-box--warn", noticeKind === "warn");
     captureErrorEl.hidden = false;
   } else {
     captureErrorEl.textContent = "";
+    captureErrorEl.setAttribute("role", "alert");
     captureErrorEl.classList.remove("hint-box--error", "hint-box--warn");
     captureErrorEl.hidden = true;
   }
@@ -1380,25 +1468,25 @@ async function readActiveTabInfo() {
 }
 
 async function runStartCapture(streamIdPromise, tabId, tabTitle) {
-  let resolvedTabId = tabId;
-  let resolvedTabTitle = tabTitle;
-  if (!resolvedTabTitle) {
-    const fresh = await readActiveTabInfo();
-    if (typeof resolvedTabId !== "number" && typeof fresh.tabId === "number") {
-      resolvedTabId = fresh.tabId;
-    }
-    if (fresh.tabTitle) {
-      resolvedTabTitle = fresh.tabTitle;
-      activeTabTitle = fresh.tabTitle;
-    }
-  }
-
-  renderCaptureState({
-    state: CAPTURE_STATES.STARTING,
-    tabId: resolvedTabId,
-    tabTitle: resolvedTabTitle,
-  });
   try {
+    let resolvedTabId = tabId;
+    let resolvedTabTitle = tabTitle;
+    if (!resolvedTabTitle) {
+      const fresh = await readActiveTabInfo();
+      if (typeof resolvedTabId !== "number" && typeof fresh.tabId === "number") {
+        resolvedTabId = fresh.tabId;
+      }
+      if (fresh.tabTitle) {
+        resolvedTabTitle = fresh.tabTitle;
+        activeTabTitle = fresh.tabTitle;
+      }
+    }
+
+    renderCaptureState({
+      state: CAPTURE_STATES.STARTING,
+      tabId: resolvedTabId,
+      tabTitle: resolvedTabTitle,
+    });
     const streamId = await streamIdPromise;
     const snapshot = await chrome.runtime.sendMessage({
       type: MSG_TYPES.START_CAPTURE,
@@ -1410,9 +1498,14 @@ async function runStartCapture(streamIdPromise, tabId, tabTitle) {
   } catch (err) {
     renderCaptureState({
       state: CAPTURE_STATES.ERROR,
-      tabId: resolvedTabId,
+      tabId,
       error: err?.message || "Tab-Capture konnte nicht gestartet werden.",
     });
+  } finally {
+    captureActionPending = false;
+    if (currentCaptureSnapshot?.state !== CAPTURE_STATES.STARTING) {
+      captureToggleBtnEl.disabled = false;
+    }
   }
 }
 
@@ -1428,10 +1521,24 @@ async function runStopCapture() {
       state: CAPTURE_STATES.ERROR,
       error: err?.message || "Tab-Capture konnte nicht gestoppt werden.",
     });
+  } finally {
+    captureActionPending = false;
+    if (currentCaptureSnapshot?.state !== CAPTURE_STATES.STARTING) {
+      captureToggleBtnEl.disabled = false;
+    }
   }
 }
 
 function handleCaptureToggleClick() {
+  if (
+    captureActionPending ||
+    currentCaptureSnapshot?.state === CAPTURE_STATES.STARTING
+  ) {
+    return;
+  }
+  captureActionPending = true;
+  captureToggleBtnEl.disabled = true;
+
   if (currentCaptureSnapshot?.state === CAPTURE_STATES.CAPTURING) {
     void runStopCapture();
     return;
@@ -1530,6 +1637,23 @@ async function init() {
     matchClient.abort();
   });
 
+  const dismissConfidenceTooltip = () => {
+    confidenceRowEl.dataset.tooltipDismissed = "true";
+  };
+  const clearConfidenceTooltipDismiss = () => {
+    delete confidenceRowEl.dataset.tooltipDismissed;
+  };
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      confidenceRowEl.matches(":hover, :focus-within")
+    ) {
+      dismissConfidenceTooltip();
+    }
+  });
+  confidenceRowEl.addEventListener("mouseleave", clearConfidenceTooltipDismiss);
+  confidenceRowEl.addEventListener("focusout", clearConfidenceTooltipDismiss);
+
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") {
       return;
@@ -1548,22 +1672,36 @@ async function init() {
     }
   });
 
-  const tabInfo = await readActiveTabInfo();
-  if (typeof tabInfo.tabId === "number") {
-    activeTabId = tabInfo.tabId;
-  }
-  if (tabInfo.tabTitle) {
-    activeTabTitle = tabInfo.tabTitle;
+  const [
+    tabInfoRes,
+    captureRes,
+    analysisRes,
+    trackRes,
+    cachedHealthRes,
+  ] = await Promise.allSettled([
+    readActiveTabInfo(),
+    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_CAPTURE_STATE }),
+    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_ANALYSIS_STATE }),
+    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_TRACK_STATE }),
+    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_HEALTH }),
+  ]);
+
+  if (tabInfoRes.status === "fulfilled" && tabInfoRes.value) {
+    if (typeof tabInfoRes.value.tabId === "number") {
+      activeTabId = tabInfoRes.value.tabId;
+    }
+    if (tabInfoRes.value.tabTitle) {
+      activeTabTitle = tabInfoRes.value.tabTitle;
+    }
   }
 
-  try {
-    const captureSnapshot = await chrome.runtime.sendMessage({
-      type: MSG_TYPES.GET_CAPTURE_STATE,
-    });
-    if (captureSnapshot && typeof captureSnapshot.state === "string") {
-      currentCaptureSnapshot = captureSnapshot;
-    }
-  } catch {
+  if (
+    captureRes.status === "fulfilled" &&
+    captureRes.value &&
+    typeof captureRes.value.state === "string"
+  ) {
+    currentCaptureSnapshot = captureRes.value;
+  } else {
     currentCaptureSnapshot = { state: CAPTURE_STATES.IDLE };
   }
 
@@ -1586,39 +1724,34 @@ async function init() {
     });
   }
 
-  try {
-    const analysisSnapshot = await chrome.runtime.sendMessage({
-      type: MSG_TYPES.GET_ANALYSIS_STATE,
-    });
-    if (analysisSnapshot && typeof analysisSnapshot.state === "string") {
-      currentAnalysisSnapshot = analysisSnapshot;
-    }
-  } catch {
+  if (
+    analysisRes.status === "fulfilled" &&
+    analysisRes.value &&
+    typeof analysisRes.value.state === "string"
+  ) {
+    currentAnalysisSnapshot = analysisRes.value;
+  } else {
     currentAnalysisSnapshot = { state: ANALYSIS_STATES.IDLE };
   }
 
-  try {
-    const trackSnapshot = await chrome.runtime.sendMessage({
-      type: MSG_TYPES.GET_TRACK_STATE,
-    });
-    if (trackSnapshot && typeof trackSnapshot.state === "string") {
-      currentTrackSnapshot = trackSnapshot;
-    }
-  } catch {
+  if (
+    trackRes.status === "fulfilled" &&
+    trackRes.value &&
+    typeof trackRes.value.state === "string"
+  ) {
+    currentTrackSnapshot = trackRes.value;
+  } else {
     currentTrackSnapshot = { state: TRACK_STATES.IDLE };
   }
 
   renderStudioUi();
 
-  try {
-    const cached = await chrome.runtime.sendMessage({
-      type: MSG_TYPES.GET_HEALTH,
-    });
-    if (cached && typeof cached.state === "string") {
-      renderSnapshot(cached);
-    }
-  } catch {
-    // Cache lookup is best-effort before the immediate live check below
+  if (
+    cachedHealthRes.status === "fulfilled" &&
+    cachedHealthRes.value &&
+    typeof cachedHealthRes.value.state === "string"
+  ) {
+    renderSnapshot(cachedHealthRes.value);
   }
 
   await runLiveCheck();

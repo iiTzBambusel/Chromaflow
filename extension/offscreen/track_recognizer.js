@@ -146,7 +146,10 @@ export function createTrackRecognizer({
     inFlight = true;
     const reqController = new AbortController();
     inFlightController = reqController;
-    const timeoutId = setTimeout(() => reqController.abort(), timeoutMs);
+    const signal = AbortSignal.any([
+      reqController.signal,
+      AbortSignal.timeout(timeoutMs),
+    ]);
 
     emitUpdate({
       ...lastSnapshot,
@@ -165,7 +168,7 @@ export function createTrackRecognizer({
           force: Boolean(force),
         }),
         cache: "no-store",
-        signal: reqController.signal,
+        signal,
       });
 
       if (stopped || inFlightController !== reqController) {
@@ -281,7 +284,7 @@ export function createTrackRecognizer({
           ...lastSnapshot,
           scanning: false,
           error:
-            err?.name === "AbortError"
+            err?.name === "TimeoutError" || err?.name === "AbortError"
               ? "Track-Erkennung Zeitüberschreitung."
               : "Track-Erkennung fehlgeschlagen.",
           updatedAt: new Date().toISOString(),
@@ -289,7 +292,6 @@ export function createTrackRecognizer({
       }
       return lastSnapshot;
     } finally {
-      clearTimeout(timeoutId);
       if (inFlightController === reqController) {
         inFlightController = null;
         inFlight = false;

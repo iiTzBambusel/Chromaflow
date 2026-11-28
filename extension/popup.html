@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chromaflow</title>
+  <link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -49,7 +51,7 @@
       </div>
     </header>
 
-    <section id="diagnostics-drawer" class="diagnostics-drawer" aria-live="polite" hidden>
+    <section id="diagnostics-drawer" class="diagnostics-drawer" hidden>
       <dl class="diagnostics-grid">
         <div class="diag-item diag-item--wide">
           <dt class="mono">ENDPOINT</dt>
@@ -80,10 +82,10 @@
           <dd id="diag-catalog-value" class="mono tabular">—</dd>
         </div>
       </dl>
-      <p id="hint-box" class="hint-box hint-box--warn" hidden></p>
+      <p id="hint-box" class="hint-box hint-box--warn" role="status" aria-live="polite" hidden></p>
     </section>
 
-    <section id="hero-card" class="studio-card hero-card" data-studio-state="idle" aria-live="polite">
+    <section id="hero-card" class="studio-card hero-card" data-studio-state="idle">
       <div class="hero-main">
         <div id="hero-cover-slot" class="cover-slot" aria-hidden="true">
           <svg id="hero-cover-svg" class="cover-svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
@@ -155,7 +157,7 @@
       </div>
     </section>
 
-    <section id="capture-card" class="studio-card capture-card" data-studio-state="idle" aria-live="polite">
+    <section id="capture-card" class="studio-card capture-card" data-studio-state="idle">
       <div class="card-header">
         <h2 class="section-title mono">AUDIO CAPTURE</h2>
         <div
@@ -185,14 +187,14 @@
 
       <p id="capture-telemetry" class="capture-telemetry mono tabular">— · PASSTHROUGH OFF</p>
 
-      <p id="capture-error" class="hint-box hint-box--error" hidden></p>
+      <p id="capture-error" class="hint-box hint-box--error" role="alert" hidden></p>
 
       <button type="button" id="capture-toggle-btn" class="capture-btn" data-action="start">
         <span id="capture-toggle-label" class="mono">[ REC TAB AUDIO ]</span>
       </button>
     </section>
 
-    <section id="matching-card" class="studio-card matching-card" aria-live="polite">
+    <section id="matching-card" class="studio-card matching-card">
       <div class="card-header">
         <h2 class="section-title mono">MATCHING TRACKS</h2>
         <div class="matching-header-controls">
@@ -220,7 +222,7 @@
       <div id="matching-body" class="matching-body">
         <div id="matching-chips" class="matching-chips" hidden></div>
         <ul id="matching-list" class="matching-list" aria-label="Harmonisch passende Track-Vorschläge" hidden></ul>
-        <p id="matching-note" class="matching-note">Starte Tab-Capture für harmonische Camelot-, BPM- &amp; Track-Empfehlungen.</p>
+        <p id="matching-note" class="matching-note" aria-live="polite">Starte Tab-Capture für harmonische Camelot-, BPM- &amp; Track-Empfehlungen.</p>
       </div>
     </section>
   </main>

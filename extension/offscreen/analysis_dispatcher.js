@@ -173,7 +173,7 @@ export function classifyDispatchFailure({
       message: `Anfrage vom Backend abgelehnt (HTTP ${httpStatus}${detailSuffix}).`,
     };
   }
-  if (error?.name === "AbortError") {
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") {
     return {
       retryable: true,
       state: ANALYSIS_STATES.RECONNECTING,
@@ -384,10 +384,10 @@ export function createAnalysisDispatcher({
 
     const reqController = new AbortController();
     inFlightController = reqController;
-    const timeoutId = setTimeout(
-      () => reqController.abort(),
-      requestTimeoutMs
-    );
+    const signal = AbortSignal.any([
+      reqController.signal,
+      AbortSignal.timeout(requestTimeoutMs),
+    ]);
     hasAttemptedRequest = true;
 
     let response;
@@ -397,10 +397,9 @@ export function createAnalysisDispatcher({
         headers: { "Content-Type": "audio/wav" },
         body: wavBytes,
         cache: "no-store",
-        signal: reqController.signal,
+        signal,
       });
     } catch (err) {
-      clearTimeout(timeoutId);
       if (inFlightController === reqController) {
         inFlightController = null;
       }
@@ -412,7 +411,6 @@ export function createAnalysisDispatcher({
     }
 
     if (stopped) {
-      clearTimeout(timeoutId);
       if (inFlightController === reqController) {
         inFlightController = null;
       }
@@ -429,7 +427,6 @@ export function createAnalysisDispatcher({
       } catch {
         // Error body may not be JSON
       } finally {
-        clearTimeout(timeoutId);
         if (inFlightController === reqController) {
           inFlightController = null;
         }
@@ -455,7 +452,6 @@ export function createAnalysisDispatcher({
     try {
       data = await response.json();
     } catch {
-      clearTimeout(timeoutId);
       if (inFlightController === reqController) {
         inFlightController = null;
       }
@@ -472,7 +468,6 @@ export function createAnalysisDispatcher({
       return;
     }
 
-    clearTimeout(timeoutId);
     if (inFlightController === reqController) {
       inFlightController = null;
     }
@@ -572,21 +567,14 @@ export function createAnalysisDispatcher({
         return;
       }
       const deleteUrl = `${sessionsEndpoint.replace(/\/+$/, "")}/${encodeURIComponent(sessionId)}`;
-      const deleteController = new AbortController();
-      const timeoutId = setTimeout(
-        () => deleteController.abort(),
-        sessionDeleteTimeoutMs
-      );
       try {
         await fetchImpl(deleteUrl, {
           method: "DELETE",
           cache: "no-store",
-          signal: deleteController.signal,
+          signal: AbortSignal.timeout(sessionDeleteTimeoutMs),
         });
       } catch {
         // Best-effort cleanup; backend TTL also evicts idle sessions
-      } finally {
-        clearTimeout(timeoutId);
       }
     })();
 

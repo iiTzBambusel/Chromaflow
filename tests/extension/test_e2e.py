@@ -1393,7 +1393,8 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
                 return {
                     cssBpmVar: badge.style.getPropertyValue('--bpm'),
                     animationName: getComputedStyle(dot).animationName,
-                    fillWidth: fill.style.width,
+                    animationDuration: getComputedStyle(dot).animationDuration,
+                    fillScale: fill.style.getPropertyValue('--confidence'),
                     tooltip: tooltipEl.textContent,
                     rowHasNativeTitle: document.getElementById('confidence-row').hasAttribute('title'),
                 };
@@ -1401,17 +1402,18 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
         )
         assert pulse_check["cssBpmVar"] == "120"
         assert pulse_check["animationName"] == "beat-pulse"
-        assert pulse_check["fillWidth"] == "91%"
+        assert pulse_check["animationDuration"] == "0.5s"
+        assert pulse_check["fillScale"] == "0.91"
         assert pulse_check["tooltip"] == "Key: 90% · BPM: 92%"
         assert pulse_check["rowHasNativeTitle"] is False
 
-        # Live update refreshes custom tooltip text dynamically
+        # Live update refreshes custom tooltip text & beat duration dynamically
         page.evaluate(
             """async () => {
                 await chrome.storage.local.set({
                     analysisState: {
                         state: 'ok',
-                        bpm: 120.2,
+                        bpm: 150.0,
                         key: 'A Minor',
                         confidence: 0.83,
                         keyConfidence: 0.8,
@@ -1423,9 +1425,25 @@ def test_extension_e2e_popup_studio_ui_fonts_camelot_xss_and_vu_port(
             }"""
         )
         page.wait_for_function(
-            "() => document.getElementById('confidence-tooltip').textContent === 'Key: 80% · BPM: 85%'",
+            "() => document.getElementById('confidence-tooltip').textContent === 'Key: 80% · BPM: 85%' && getComputedStyle(document.querySelector('#bpm-badge .beat-dot')).animationDuration === '0.4s'",
             timeout=10000,
         )
+
+        # Verify WCAG 1.4.13 Escape dismissal on confidence tooltip
+        tooltip_dismiss = page.evaluate(
+            """() => {
+                const row = document.getElementById('confidence-row');
+                row.focus();
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                const dismissedAfterEsc = row.dataset.tooltipDismissed;
+                row.blur();
+                row.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+                const dismissedAfterBlur = row.dataset.tooltipDismissed;
+                return { dismissedAfterEsc, dismissedAfterBlur };
+            }"""
+        )
+        assert tooltip_dismiss["dismissedAfterEsc"] == "true"
+        assert tooltip_dismiss["dismissedAfterBlur"] is None
 
         page.emulate_media(reduced_motion="reduce")
         reduced_anim = page.evaluate(
@@ -2174,9 +2192,10 @@ def test_extension_e2e_matching_tracks_list_shuffle_platform_links_and_xss(
             assert "Tracks" in initial_ui["diagCatalog"]
             assert "Anker: DB" in initial_ui["diagCatalog"]
 
-            # 2b. Anti-jitter lock: mutating live analysisState BPM/Key must NOT change locked list or DB hero values
+            # 2b. Anti-jitter lock: mutating live analysisState BPM/Key must NOT change locked list, DOM nodes, or DB hero values
             page.evaluate(
                 """async () => {
+                    window.__firstMatchRowRef = document.querySelector('#matching-list .match-row');
                     await chrome.storage.local.set({
                         analysisState: {
                             state: 'ok',
@@ -2195,11 +2214,13 @@ def test_extension_e2e_matching_tracks_list_shuffle_platform_links_and_xss(
             )
             after_jitter = page.evaluate(
                 """() => ({
+                    sameFirstRowNode: document.querySelector('#matching-list .match-row') === window.__firstMatchRowRef,
                     ids: Array.from(document.querySelectorAll('#matching-list .match-row')).map((r) => r.dataset.trackId),
                     heroBpm: document.getElementById('analysis-bpm')?.textContent || '',
                     heroKey: document.getElementById('analysis-key')?.textContent || '',
                 })"""
             )
+            assert after_jitter["sameFirstRowNode"] is True
             assert after_jitter["ids"] == initial_ui["ids"]
             assert after_jitter["heroBpm"] == "126 BPM"
             assert after_jitter["heroKey"] == initial_ui["heroKey"]

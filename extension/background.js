@@ -14,8 +14,15 @@ import {
 } from "./shared/config.js";
 
 let creatingOffscreenPromise = null;
+let captureOpQueue = Promise.resolve();
 const VALID_ANALYSIS_STATES = new Set(Object.values(ANALYSIS_STATES));
 const VALID_TRACK_STATES = new Set(Object.values(TRACK_STATES));
+
+function enqueueCaptureOp(task) {
+  const nextOp = captureOpQueue.then(task, task);
+  captureOpQueue = nextOp.catch(() => {});
+  return nextOp;
+}
 
 function sanitizeTabTitle(rawTitle) {
   if (typeof rawTitle !== "string") {
@@ -299,7 +306,7 @@ async function closeOffscreenDocumentIfOpen() {
   }
 }
 
-async function reconcileCaptureState() {
+async function reconcileCaptureStateImpl() {
   const stored = await chrome.storage.local.get(STORAGE_KEYS.CAPTURE_STATE);
   const storedState = stored?.[STORAGE_KEYS.CAPTURE_STATE];
   const offscreenOpen = await hasOffscreenDocument();
@@ -364,7 +371,13 @@ async function reconcileCaptureState() {
   return idleSnapshot;
 }
 
-async function startCapture({ streamId, tabId = null, tabTitle = null }) {
+async function startCaptureImpl({ streamId, tabId = null, tabTitle = null }) {
+  const storedBefore = await chrome.storage.local.get(STORAGE_KEYS.CAPTURE_STATE);
+  const currentBefore = storedBefore?.[STORAGE_KEYS.CAPTURE_STATE];
+  if (currentBefore?.state === CAPTURE_STATES.STARTING) {
+    return currentBefore;
+  }
+
   const normalizedTabId = typeof tabId === "number" ? tabId : null;
   let normalizedTabTitle = sanitizeTabTitle(tabTitle);
   if (!normalizedTabTitle && normalizedTabId !== null) {
@@ -457,7 +470,7 @@ async function startCapture({ streamId, tabId = null, tabTitle = null }) {
   }
 }
 
-async function stopCapture() {
+async function stopCaptureImpl() {
   if (await hasOffscreenDocument()) {
     try {
       await chrome.runtime.sendMessage({
@@ -479,7 +492,7 @@ async function stopCapture() {
   return idleSnapshot;
 }
 
-async function handleCaptureEnded() {
+async function handleCaptureEndedImpl() {
   await closeOffscreenDocumentIfOpen();
   const idleSnapshot = buildCaptureSnapshot({ state: CAPTURE_STATES.IDLE });
   await persistCaptureState(idleSnapshot);
@@ -489,6 +502,11 @@ async function handleCaptureEnded() {
   await persistTrackState(buildTrackSnapshot({ state: TRACK_STATES.IDLE }));
   return { ok: true, captureState: idleSnapshot };
 }
+
+const reconcileCaptureState = () => enqueueCaptureOp(reconcileCaptureStateImpl);
+const startCapture = (params) => enqueueCaptureOp(() => startCaptureImpl(params));
+const stopCapture = () => enqueueCaptureOp(stopCaptureImpl);
+const handleCaptureEnded = () => enqueueCaptureOp(handleCaptureEndedImpl);
 
 async function handleAnalysisUpdate({ tabId = null, snapshot = null } = {}) {
   const stored = await chrome.storage.local.get(STORAGE_KEYS.CAPTURE_STATE);
@@ -624,8 +642,6 @@ async function handleTabRemoved(removedTabId) {
 }
 
 async function checkBackendHealth() {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
   const startedAt = performance.now();
   let snapshot;
 
@@ -633,7 +649,7 @@ async function checkBackendHealth() {
     const response = await fetch(HEALTH_ENDPOINT, {
       method: "GET",
       cache: "no-store",
-      signal: controller.signal,
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
     const latencyMs = Math.max(0, Math.round(performance.now() - startedAt));
 
@@ -682,15 +698,13 @@ async function checkBackendHealth() {
       }
     }
   } catch (err) {
-    const isTimeout = err?.name === "AbortError";
+    const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
     snapshot = buildHealthSnapshot({
       state: HEALTH_STATES.OFFLINE,
       error: isTimeout
         ? `Zeitüberschreitung nach ${HEALTH_TIMEOUT_MS} ms`
         : "Backend unter http://localhost:8000 nicht erreichbar",
     });
-  } finally {
-    clearTimeout(timeoutId);
   }
 
   await persistHealth(snapshot);
@@ -745,6 +759,17 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
+function respondAsync(sendResponse, task, onError) {
+  void (async () => {
+    try {
+      sendResponse(await task());
+    } catch (err) {
+      sendResponse(onError(err));
+    }
+  })();
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) {
     return false;
@@ -755,184 +780,163 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === MSG_TYPES.GET_HEALTH) {
-    getCachedOrLiveHealth()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildHealthSnapshot({
-            state: HEALTH_STATES.ERROR,
-            error: err?.message || "Interner Fehler im Service Worker",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => getCachedOrLiveHealth(),
+      (err) =>
+        buildHealthSnapshot({
+          state: HEALTH_STATES.ERROR,
+          error: err?.message || "Interner Fehler im Service Worker",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.CHECK_HEALTH) {
-    checkBackendHealth()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildHealthSnapshot({
-            state: HEALTH_STATES.ERROR,
-            error: err?.message || "Interner Fehler im Service Worker",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => checkBackendHealth(),
+      (err) =>
+        buildHealthSnapshot({
+          state: HEALTH_STATES.ERROR,
+          error: err?.message || "Interner Fehler im Service Worker",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.GET_CAPTURE_STATE) {
-    reconcileCaptureState()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildCaptureSnapshot({
-            state: CAPTURE_STATES.ERROR,
-            error: err?.message || "Capture-Status konnte nicht geprüft werden.",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => reconcileCaptureState(),
+      (err) =>
+        buildCaptureSnapshot({
+          state: CAPTURE_STATES.ERROR,
+          error: err?.message || "Capture-Status konnte nicht geprüft werden.",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.START_CAPTURE) {
-    startCapture({
-      streamId: message.streamId,
-      tabId: message.tabId,
-      tabTitle: message.tabTitle,
-    })
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildCaptureSnapshot({
-            state: CAPTURE_STATES.ERROR,
-            tabId: typeof message.tabId === "number" ? message.tabId : null,
-            error: err?.message || "Tab-Capture konnte nicht gestartet werden.",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () =>
+        startCapture({
+          streamId: message.streamId,
+          tabId: message.tabId,
+          tabTitle: message.tabTitle,
+        }),
+      (err) =>
+        buildCaptureSnapshot({
+          state: CAPTURE_STATES.ERROR,
+          tabId: typeof message.tabId === "number" ? message.tabId : null,
+          error: err?.message || "Tab-Capture konnte nicht gestartet werden.",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.STOP_CAPTURE) {
-    stopCapture()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildCaptureSnapshot({
-            state: CAPTURE_STATES.ERROR,
-            error: err?.message || "Tab-Capture konnte nicht gestoppt werden.",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => stopCapture(),
+      (err) =>
+        buildCaptureSnapshot({
+          state: CAPTURE_STATES.ERROR,
+          error: err?.message || "Tab-Capture konnte nicht gestoppt werden.",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.CAPTURE_ENDED) {
-    handleCaptureEnded()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error:
-            err?.message ||
-            "Capture-Beendigung konnte nicht verarbeitet werden.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => handleCaptureEnded(),
+      (err) => ({
+        ok: false,
+        error:
+          err?.message ||
+          "Capture-Beendigung konnte nicht verarbeitet werden.",
+      })
+    );
   }
 
   if (message?.type === MSG_TYPES.ANALYSIS_UPDATE) {
-    handleAnalysisUpdate({
-      tabId: message.tabId,
-      snapshot: message.snapshot,
-    })
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error:
-            err?.message ||
-            "Analyse-Status konnte nicht aktualisiert werden.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () =>
+        handleAnalysisUpdate({
+          tabId: message.tabId,
+          snapshot: message.snapshot,
+        }),
+      (err) => ({
+        ok: false,
+        error:
+          err?.message || "Analyse-Status konnte nicht aktualisiert werden.",
+      })
+    );
   }
 
   if (message?.type === MSG_TYPES.GET_ANALYSIS_STATE) {
-    getAnalysisState()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildAnalysisSnapshot({
-            state: ANALYSIS_STATES.ERROR,
-            error:
-              err?.message || "Analyse-Status konnte nicht geladen werden.",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => getAnalysisState(),
+      (err) =>
+        buildAnalysisSnapshot({
+          state: ANALYSIS_STATES.ERROR,
+          error: err?.message || "Analyse-Status konnte nicht geladen werden.",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.TRACK_UPDATE) {
-    handleTrackUpdate({
-      tabId: message.tabId,
-      snapshot: message.snapshot,
-    })
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error:
-            err?.message ||
-            "Track-Status konnte nicht aktualisiert werden.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () =>
+        handleTrackUpdate({
+          tabId: message.tabId,
+          snapshot: message.snapshot,
+        }),
+      (err) => ({
+        ok: false,
+        error: err?.message || "Track-Status konnte nicht aktualisiert werden.",
+      })
+    );
   }
 
   if (message?.type === MSG_TYPES.GET_TRACK_STATE) {
-    getTrackState()
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse(
-          buildTrackSnapshot({
-            state: TRACK_STATES.ERROR,
-            error:
-              err?.message || "Track-Status konnte nicht geladen werden.",
-          })
-        )
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => getTrackState(),
+      (err) =>
+        buildTrackSnapshot({
+          state: TRACK_STATES.ERROR,
+          error: err?.message || "Track-Status konnte nicht geladen werden.",
+        })
+    );
   }
 
   if (message?.type === MSG_TYPES.UPDATE_TAB_TITLE) {
-    handleUpdateTabTitle({
-      tabId: message.tabId,
-      tabTitle: message.tabTitle,
-    })
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error:
-            err?.message || "Tab-Titel konnte nicht aktualisiert werden.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () =>
+        handleUpdateTabTitle({
+          tabId: message.tabId,
+          tabTitle: message.tabTitle,
+        }),
+      (err) => ({
+        ok: false,
+        error: err?.message || "Tab-Titel konnte nicht aktualisiert werden.",
+      })
+    );
   }
 
   if (message?.type === MSG_TYPES.IDENTIFY_TRACK) {
-    handleIdentifyTrack({ force: message.force })
-      .then(sendResponse)
-      .catch((err) =>
-        sendResponse({
-          ok: false,
-          error: err?.message || "Track-Erkennung fehlgeschlagen.",
-        })
-      );
-    return true;
+    return respondAsync(
+      sendResponse,
+      () => handleIdentifyTrack({ force: message.force }),
+      (err) => ({
+        ok: false,
+        error: err?.message || "Track-Erkennung fehlgeschlagen.",
+      })
+    );
   }
 
   return false;

@@ -49,6 +49,13 @@ export async function createCaptureAudioGraph(
   let silentGainNode = null;
   let disposed = false;
 
+  const handleAudioContextStateChange = () => {
+    if (!disposed && audioContext.state === "suspended") {
+      void audioContext.resume().catch(() => {});
+    }
+  };
+  audioContext.addEventListener("statechange", handleAudioContextStateChange);
+
   try {
     if (audioContext.state === "suspended") {
       await audioContext.resume();
@@ -93,6 +100,10 @@ export async function createCaptureAudioGraph(
       silentGainNode.connect(audioContext.destination);
     }
   } catch (err) {
+    audioContext.removeEventListener(
+      "statechange",
+      handleAudioContextStateChange
+    );
     stopStreamTracks(mediaStream);
     if (pcmWorkletNode) {
       try {
@@ -167,6 +178,10 @@ export async function createCaptureAudioGraph(
     }
     // Set disposed before stopping tracks so intentional teardown never triggers onTrackEnded.
     disposed = true;
+    audioContext.removeEventListener(
+      "statechange",
+      handleAudioContextStateChange
+    );
 
     for (const track of audioTracks) {
       track.removeEventListener("ended", handleUnexpectedTrackEnd);
