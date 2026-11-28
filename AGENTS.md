@@ -27,6 +27,7 @@ Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrunde
 - **Browser-Ziel:** Standardkonformer Code für **alle Chromium-basierten Browser** (Brave, Chrome, Edge) unter Verwendung des `chrome.*`-API-Namespaces.
   - Primärer Test-Browser im Alltag ist **Brave** (`brave://extensions`).
   - Keine browser-exklusiven Sonderwege nutzen; Brave Shields bei Netzwerk-Requests im Blick behalten.
+  - **Browser-Support-Policy (`modern-web-guidance`):** Zielplattform ist modernes Chromium (Chrome/Brave/Edge ≥ 121, Manifest V3). Keine externen CDN-Polyfills (MV3-CSP); nicht-Chromium-Fallbacks nur ohne Zusatz-Abhängigkeiten und nur wenn leichtgewichtig (`<= 15` Zeilen CSS/JS).
   - **Least-Privilege bei Extension-Permissions:** Keine zusätzlichen Permissions wie `"tabs"` oder `"activeTab"` nur zur URL-Filterung hinzufügen – die Zugriffskontrolle bleibt bei der Chromium-Engine (`tabCapture`). *(Testplan-Hinweis: Brave erlaubt Audio-`tabCapture` nach explizitem Toolbar-Klick auch auf `brave://`-Seiten; echte Ablehnung lässt sich ohne Toolbar-Invocation testen, z. B. direkt auf `chrome-extension://<id>/popup.html`.)*
   - **Audio-Hardware-Realität:** Das Windows-Audio-Interface läuft mit bis zu `96 kHz` (`AudioContext.sampleRate`). Browser-Sampling, Puffergrößen und optionales Resampling müssen stets dynamisch gegen die tatsächliche `AudioContext.sampleRate` arbeiten (nicht hardcoded `44.1`/`48 kHz`).
 
@@ -52,8 +53,9 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
    - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit (und auf Wunsch bzw. Nachfrage direkt gemeinsam der `git push`). Frage am Ende einer Etappe immer klar nach **Commit & Push** zusammen.
 4. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
+   - **Branch-Disziplin & Cleanup:** Größere Refactors, Audits oder mehrdateiige Features starten vor dem ersten Edit automatisch auf einem eigenen Branch (`feat/...`, `refactor/...`, `fix/...`). Nach erfolgreichem Test, Nutzer-Go und Merge in `main` (`git merge --ff-only`) wird der gemergte Branch lokal (`git branch -d`) und auf GitHub (`git push origin --delete`) gelöscht.
    - **Entry-Point-Absicherung:** Verlasse dich bei ausführbaren Skripten (z. B. `backend/main.py`, `scripts/*.py`) niemals allein auf `pytest.ini` (`pythonpath = .`). Prüfe bzw. teste per Subprozess aus `/tmp`, dass `python3 <skript>.py` das `backend`-Paket selbstständig auflöst.
-   - **Sandbox-Handoff bei Git:** Falls `.git/index.lock` wegen Read-only-Sandbox scheitert, brich ohne weitere Umgehungsversuche ab und liefere dem Nutzer direkt die fertigen atomaren `git add`/`git commit`/`git push`-Befehle.
+   - **Sandbox-Bypass & Handoff bei Git:** Scheitert ein vom Nutzer freigegebener Git-Schreib-/Push-Befehl in der Sandbox (z. B. `.git/index.lock: Read-only file system` oder blockiertes Netzwerk im `auto`-Mode), wiederhole genau diesen Befehl über den offiziellen Sandbox-Bypass (`BypassSandbox: true`). Scheitert oder verweigert auch der Bypass, brich ohne weitere Umgehungsversuche ab und liefere dem Nutzer direkt die fertigen atomaren `git add`/`git commit`/`git push`-Befehle.
 
 ---
 
