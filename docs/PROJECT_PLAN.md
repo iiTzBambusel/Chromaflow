@@ -162,7 +162,7 @@ Alle Zielgruppen werden nach gängigen Open-Source-/Produktions-Standards aus **
 
 | Zielgruppe | Release-Asset / Kanal | Inhalt & Installations-README |
 | :--- | :--- | :--- |
-| **Browser-Nutzer (Freunde)** | `chromaflow-extension-chromium-vX.Y.Z.zip` | Ordner `extension/` + kompakte `README_INSTALL.md` (3-Schritte-Anleitung für Brave/Chrome/Edge *„Entpackte Erweiterung laden“* & Einrichtung von Backend-URL/API-Key; bei Chrome-Web-Store-Upload wird nur der reine `extension/`-Ordner gepackt) |
+| **Browser-Nutzer (Endanwender)** | `chromaflow-extension-chromium-vX.Y.Z.zip` | Ordner `extension/` + kompakte `README_INSTALL.md` (3-Schritte-Anleitung für Brave/Chrome/Edge *„Entpackte Erweiterung laden“* & Einrichtung von Backend-URL/API-Key; bei Chrome-Web-Store-Upload wird nur der reine `extension/`-Ordner gepackt) |
 | **Entwickler & Self-Hoster** | `Source code (zip/tar.gz)` *(automatisch durch GitHub)* | Vollständiges Repository inkl. Haupt-`README.md`, `CHANGELOG.md`, `backend/`, `extension/`, Tests, Konzept-Docs & `doctor.py` |
 | **Homeserver (`IDEA-03`)** | Container-Image auf `ghcr.io/<user>/chromaflow-backend` (`:X.Y.Z`, `:X.Y`, `:latest`) + `chromaflow-docker-vX.Y.Z.zip` | `docker-compose.yml`, `.env.example` + eigene `README_DOCKER.md` (Setup für Docker, `CHROMAFLOW_API_KEY` & Cloudflare Tunnel) |
 | **Desktop-App (`IDEA-04`)** | `chromaflow-desktop-windows-x64-vX.Y.Z.msi` & `chromaflow-desktop-linux-x64-vX.Y.Z.AppImage` | Native Windows- & Linux-Installer inkl. kurzer `README_DESKTOP.md` / Release-Installationshinweise |
@@ -171,7 +171,7 @@ Alle Zielgruppen werden nach gängigen Open-Source-/Produktions-Standards aus **
   1. **SemVer & Versions-Sync:** Git-Tag (`vX.Y.Z`), `extension/manifest.json` (`version`) und `backend/main.py` (`version`) werden automatisiert auf exakte Übereinstimmung geprüft.
   2. **Conventional Commits → `CHANGELOG.md` & Release Notes:** Automatische Kategorisierung (*Features*, *Bugfixes*, *Security*, *Docs*) via `.github/release.yml` plus gepflegtem `CHANGELOG.md` (*Keep a Changelog*).
   3. **CI Quality Gate & reproduzierbare Builds:** Kein manuelles lokales Zippen — `.github/workflows/ci.yml` prüft jeden Push/PR, `.github/workflows/release.yml` baut Pakete erst nach 100 % grüner Testsuite und legt stets `SHA256SUMS.txt` bei.
-  4. **Pre-Release vor Final-Release:** Vor stabilem `v1.0.0` läuft mindestens ein Release Candidate (`v1.0.0-rc.1` als GitHub *Pre-release*) für den Realtest mit Freunden.
+  4. **Pre-Release vor Final-Release:** Vor stabilem `v1.0.0` läuft mindestens ein Release Candidate (`v1.0.0-rc.1` als GitHub *Pre-release*) für erste Praxistests vor dem stabilen Release.
   5. **Optionale Erweiterung:** Falls Komponenten später stark asynchron weiterentwickelt werden, lassen sich zusätzlich getrennte Tag-Präfixe (`extension-v*`, `backend-v*`, `desktop-v*`) für gezielte Teil-Builds ergänzen.
 
 ---

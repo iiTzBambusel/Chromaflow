@@ -1,28 +1,35 @@
-## 1. Projekt-Überblick & Architektur
-Wir entwickeln **Chromaflow**, eine universelle Chromium-Erweiterung (Manifest V3), die Audio aus Browser-Tabs abgreift, an ein lokales Python-Backend (FastAPI) sendet und dort musikalische Parameter wie BPM und Tonart (Key) via Digital Signal Processing (Librosa/NumPy) analysiert.
+# Chromaflow – Agent & Maintainer Guidelines
+
+Diese Richtlinien definieren Architektur-Standards, didaktische Erklärungs- und Review-Vorgaben sowie das lokale Maintainer-Setup für KI-gestützte Entwicklung in diesem Repository. Externe Mitwirkende können das Backend regulär in einer Python-`venv`-Umgebung unter Linux, macOS oder WSL2 betreiben (siehe [README.md](README.md)).
 
 ---
 
-## 2. Arbeits- & Mentoring-Modus (Pflicht)
-Der Hauptzweck dieses Projekts ist es, dass ich **jeden Schritt und die zugrundeliegenden Konzepte sowie den Code im Detail verstehe**.
-- **Erklären vor dem Coden:** Bevor du Dateien anlegst oder änderst, erkläre mir kurz und präzise, **was** du tust und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
-- **Alle Pläne & Prüfpläne als kommentierbares Artifact:** Sobald ein strukturierter Plan erstellt wird – egal ob Umsetzungsplan (`implementation_plan.md`), manueller Test-/Prüfplan (`test_plan.md`), Refactoring-, Security- oder Release-Plan –, lege ihn immer als eigenes Artifact (`RequestFeedback=true`, `UserFacing=true`) vor, auch außerhalb von `/etappe`. Strukturiere einzelne Punkte (z. B. Testfälle) als klar getrennte Abschnitte, damit der Nutzer pro Punkt direkt Zeilenkommentare geben kann. Nur bei trivialen 1-Schritt-Änderungen (z. B. Tippfehler, Einzelzeile, Commit/Push) oder kurzen Verständnisfragen reicht eine direkte Chat-Antwort.
-- **Intuition im Chat, Tiefe in den Docs (NotebookLM-ready):** Halte Erklärungen im Chat alltagsnah, möglichst formelfrei und fokussiert auf **Architektur, Datenfluss und Code-Wirkung**. Lagere ausführliche mathematische Herleitungen sauber und selbstständig lesbar in `docs/concepts/` aus, sodass der Ordner später direkt als Wissensbasis (z. B. für NotebookLM) genutzt werden kann.
-- **Keine unkommentierten Code-Dumps:** Teile komplexe Features in kleine, nachvollziehbare Schritte auf.
-- **Programmtechnische Code-Didaktik (Code Deep Dive):** Erklärungen dürfen nicht auf der Theorie-Ebene verharren. Erkläre mir auch immer **den konkreten Programmcode auf technischer Ebene**:
+## 1. Projekt-Überblick & Architektur
+**Chromaflow** ist eine universelle Chromium-Erweiterung (Manifest V3), die Audio aus Browser-Tabs abgreift, an ein lokales Python-Backend (FastAPI) sendet und dort musikalische Parameter wie BPM und Tonart (Key) via Digital Signal Processing (Librosa/NumPy) analysiert.
+
+---
+
+## 2. Didaktischer Arbeits- & Review-Modus (Pflicht)
+Jede Änderung wird transparent, didaktisch nachvollziehbar und technisch fundiert erarbeitet, sodass Architektur, Datenfluss und Code im Detail verständlich bleiben.
+- **Erklären vor dem Coden:** Bevor Dateien angelegt oder geändert werden, wird kurz und präzise erklärt, **was** umgesetzt wird und **warum** (z. B. mathematischer Hintergrund bei FFT/Chromagrammen, Funktionsweise der Web Audio API oder des Offscreen-Dokuments).
+- **Alle Pläne & Prüfpläne als kommentierbares Artifact:** Sobald ein strukturierter Plan erstellt wird – egal ob Umsetzungsplan (`implementation_plan.md`), manueller Test-/Prüfplan (`test_plan.md`), Refactoring-, Security- oder Release-Plan –, wird er immer als eigenes Artifact (`RequestFeedback=true`, `UserFacing=true`) vorgelegt, auch außerhalb von `/etappe`. Einzelne Punkte (z. B. Testfälle) werden als klar getrennte Abschnitte strukturiert, damit pro Punkt direkt Zeilenkommentare gegeben werden können. Nur bei trivialen 1-Schritt-Änderungen (z. B. Tippfehler, Einzelzeile, Commit/Push) oder kurzen Verständnisfragen reicht eine direkte Chat-Antwort.
+- **Intuition im Chat, Tiefe in den Docs (NotebookLM-ready):** Erklärungen im Chat bleiben alltagsnah, möglichst formelfrei und fokussiert auf **Architektur, Datenfluss und Code-Wirkung**. Ausführliche mathematische Herleitungen werden sauber und selbstständig lesbar in `docs/concepts/` ausgelagert, sodass der Ordner direkt als Wissensbasis genutzt werden kann.
+- **Keine unkommentierten Code-Dumps:** Komplexe Features werden in kleine, nachvollziehbare Schritte aufgeteilt.
+- **Programmtechnische Code-Didaktik (Code Deep Dive):** Erklärungen dürfen nicht auf der Theorie-Ebene verharren, sondern erläutern stets **den konkreten Programmcode auf technischer Ebene**:
   - Welche Sprach- und Bibliotheksfeatures werden genutzt und warum (z. B. `@dataclass`, `io.BytesIO`, NumPy-Vektorisierung statt Python-Schleifen, `wave`-Header-Strukturen)?
   - Wie fließen die Daten auf Zeilen- und Typenebene durch die Funktionen?
 - **Konsistente Konzept-Dokumentation (Wissensspeicher):** Jedes Dokument im Ordner `docs/concepts/` (z. B. `01_networking_asgi_cors.md`, `02_digital_audio_pcm_basics.md`) folgt einem einheitlichen Aufbau:
   1. Theoretische & mathematische Grundlagen (inklusive Mermaid-Diagrammen).
   2. Dedizierter Abschnitt *"Programmtechnische Code-Analyse"* mit Erläuterung der konkreten Python-Konstrukte und Code-Muster.
-- **Verständnis-Check & Code-Walkthrough:** Führe nach jedem Schritt einen verständlichen Code-Walkthrough durch und prüfe im Verständnis-Check **Architektur, Datenfluss oder Code-Verhalten** (keine abstrakten Mathe-Abfragen).
+- **Verständnis-Check & Code-Walkthrough:** Nach jedem Schritt erfolgt ein verständlicher Code-Walkthrough sowie ein kurzer Verständnis-Check zu **Architektur, Datenfluss oder Code-Verhalten** (keine abstrakten Mathe-Abfragen).
 
 ---
 
-## 3. System- & Plattform-Vorgaben
-- **Betriebssystem:** Entwicklung und Ausführung finden **ausschließlich in WSL2 (Ubuntu)** statt.
-- **Python:** Es gibt **kein Python unter Windows**. Alle `python`-, `pip`- und CLI-Befehle laufen nativ im WSL-Terminal.
-- **Kein venv:** Wir nutzen keine virtuellen Umgebungen; Pakete werden direkt global in WSL installiert (`pip install ...` bzw. mit `--break-system-packages`, falls nötig).
+## 3. Lokale Maintainer-Umgebung & Plattform-Vorgaben
+Die folgenden Vorgaben beschreiben die Referenz-Entwicklungsumgebung des Maintainers:
+- **Betriebssystem:** Entwicklung und Ausführung finden im Maintainer-Setup **ausschließlich in WSL2 (Ubuntu)** statt.
+- **Python:** Unter Windows ist im Referenz-Setup kein Python installiert; alle `python`-, `pip`- und CLI-Befehle laufen nativ im WSL-Terminal.
+- **Kein venv (Maintainer-Setup):** Im lokalen WSL2-Setup werden Pakete direkt global in WSL installiert (`pip install ...` bzw. mit `--break-system-packages`, falls nötig). Für externe Nutzer wird in [README.md](README.md) regulär `venv` empfohlen.
 - **Netzwerk:** Das FastAPI-Backend bindet immer an `host="0.0.0.0"` und `port=8000`, damit Windows-Browser es über `http://localhost:8000` erreichen.
 - **Browser-Ziel:** Standardkonformer Code für **alle Chromium-basierten Browser** (Brave, Chrome, Edge) unter Verwendung des `chrome.*`-API-Namespaces.
   - Primärer Test-Browser im Alltag ist **Brave** (`brave://extensions`).
@@ -49,11 +56,11 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
    - Nach Abschluss einer Etappe wird der Fortschritt in `docs/PROJECT_PLAN.md` abgehakt (`[x]`).
    - **Portable Pfade im Repository:** Klickbare `file://`-Links gelten nur für Chat-Antworten und temporäre Artifacts. In eingecheckten Repo-Dateien (`README.md`, `docs/**`) werden ausschließlich relative Links und generische Platzhalter (`<user>`, `<repo-root>`) genutzt – abgesichert durch `tests/test_repo_hygiene.py`.
 3. **Programmtechnischer Walkthrough & Nutzer-Go (Commit-Gate):**
-   - Gehe den geschriebenen Code im Chat programmtechnisch durch (was tut welche Zeile/Funktion).
-   - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit (und auf Wunsch bzw. Nachfrage direkt gemeinsam der `git push`). Frage am Ende einer Etappe immer klar nach **Commit & Push** zusammen.
+   - Der geschriebene Code wird im Chat programmtechnisch durchgegangen (was tut welche Zeile/Funktion).
+   - Es wird **niemals** unaufgefordert committet oder gepusht. Erst wenn der Testlauf grün ist, die Dokumentation steht und der Nutzer sein ausdrückliches Einverständnis gegeben hat, erfolgt der Git-Commit (und auf Wunsch bzw. Nachfrage direkt gemeinsam der `git push`). Am Ende einer Etappe immer klar nach **Commit & Push** zusammen fragen.
 4. **Sauber Committen & Pushen:**
    - Änderungen werden in kleinen, atomaren Git-Commits zusammengefasst (Conventional Commits wie `feat: ...`, `fix: ...`, `docs: ...`).
-   - **Branch-Disziplin & Cleanup:** Größere Refactors, Audits oder mehrdateiige Features starten vor dem ersten Edit automatisch auf einem eigenen Branch (`feat/...`, `refactor/...`, `fix/...`). Nach erfolgreichem Test, Nutzer-Go und Merge in `main` (`git merge --ff-only`) wird der gemergte Branch lokal (`git branch -d`) und auf GitHub (`git push origin --delete`) gelöscht.
+   - **Branch-Disziplin & Cleanup:** Größere Refactors, Audits oder mehrdateiige Features starten vor dem ersten Edit automatisch auf einem eigenen Branch (`feat/...`, `refactor/...`, `fix/...`, `chore/...`). Nach erfolgreichem Test, Nutzer-Go und Merge in `main` (`git merge --ff-only`) wird der gemergte Branch lokal (`git branch -d`) und auf GitHub (`git push origin --delete`) gelöscht.
    - **Entry-Point-Absicherung:** Verlasse dich bei ausführbaren Skripten (z. B. `backend/main.py`, `scripts/*.py`) niemals allein auf `pytest.ini` (`pythonpath = .`). Prüfe bzw. teste per Subprozess aus `/tmp`, dass `python3 <skript>.py` das `backend`-Paket selbstständig auflöst.
    - **Sandbox-Bypass & Handoff bei Git:** Scheitert ein vom Nutzer freigegebener Git-Schreib-/Push-Befehl in der Sandbox (z. B. `.git/index.lock: Read-only file system` oder blockiertes Netzwerk im `auto`-Mode), wiederhole genau diesen Befehl über den offiziellen Sandbox-Bypass (`BypassSandbox: true`). Scheitert oder verweigert auch der Bypass, brich ohne weitere Umgehungsversuche ab und liefere dem Nutzer direkt die fertigen atomaren `git add`/`git commit`/`git push`-Befehle.
 
