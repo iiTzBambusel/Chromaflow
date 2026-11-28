@@ -1,17 +1,17 @@
-# Chromaflow Sicherheitskonzept & 3-Stufen-Checkliste
+# Chromaflow Sicherheitsarchitektur & Hardening-Übersicht
 
-Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Backend, die Chromium-Extension (Manifest V3) sowie die WSL2-Netzwerkbrücke. Die Umsetzung folgt einem **3-Stufen-Hybridplan**: akute Backend-Schutzplanken vor Phase 2, *Security by Design* beim Bau der Extension und ein abschließendes Audit-Gate vor dem Release.
+Dieses Dokument bündelt die umgesetzten Sicherheitsmaßnahmen für das lokale FastAPI-Backend, die Chromium-Extension (Manifest V3) sowie die WSL2-Netzwerkbrücke. Hinweise zum Melden von Sicherheitslücken finden sich in der [Security Policy](../SECURITY.md).
 
 ---
 
 ## Bedrohungsmodell (Kurzüberblick)
 
-- **Kein Remote Code Execution (RCE) im Backend-Code:** Die Audio-Pipeline nutzt keine Shell-Aufrufe, keine `eval`/`exec`-Konstrukte, kein `pickle`, kein SQL und keine Dateisystem-Schreibzugriffe.
+- **Gehärtete Ausführungs- und Datengrenzen:** Die Audio-Pipeline nutzt keine Shell-Aufrufe, kein `eval`/`exec` und kein `pickle`, liest lokale Katalogdaten ausschließlich über parametrisierte Read-Only-SQL-Queries (`?mode=ro`) und schreibt zur Laufzeit keine Dateien auf Disk.
 - **Primäre Risiken bei lokal laufenden Dev-/Audio-Backends:**
   1. **Cross-Origin-Zugriff auf `localhost:8000` (CSRF / Drive-by):** Fremde Webseiten in anderen Browser-Tabs könnten ohne strikte CORS- & Origin-Prüfung lokale Analyse- oder Session-Requests auslösen.
   2. **Memory-/CPU-DoS:** Unbegrenzte Uploads, manipulierte WAV-Header oder ungebremste Parallelanfragen könnten Arbeitsspeicher und CPU erschöpfen.
-  3. **Netzwerk-Exposition (`0.0.0.0:8000`):** Im WSL2-Mirrored-Networking-Mode oder bei offenen Windows-Firewall-Regeln könnte Port `8000` ins lokale Netzwerk ragen.
-  4. **Extension-Risiken (Phase 2):** Übermäßige `host_permissions` oder unsicheres DOM-Rendering im Popup (`innerHTML`).
+  3. **Netzwerk-Exposition (`0.0.0.0:8000`):** Im WSL2-Mirrored-Networking-Mode oder bei offenen Firewall-Regeln könnte Port `8000` ins lokale Netzwerk ragen.
+  4. **Extension-Risiken:** Übermäßige `host_permissions` oder unsicheres DOM-Rendering im Popup (`innerHTML`).
 
 ---
 
@@ -45,11 +45,10 @@ Dieses Dokument bündelt alle Sicherheitsmaßnahmen für das lokale FastAPI-Back
 
 ---
 
-## Stufe 3: Finales Security-Hardening & Audit-Gate in Phase 5 (Etappe 5.1)
+## Geplante Hardening-Erweiterungen (v1.0 & Remote-Betrieb)
 
-- [ ] **Exaktes Extension-ID-Pinning:** Optionale Konfiguration auf genau die installierte `chrome-extension://<id>` statt allgemeiner Extension-Regex.
-- [ ] **Optionaler Shared-Secret-Header (`X-Chromaflow-Token`):** Schutz gegen nicht-browserbasierte lokale Clients oder geteilte Netzwerke.
-- [ ] **WSL2- & Windows-Firewall-Check:** Verifizieren, dass Port `8000` (besonders bei WSL2 *Mirrored Networking*) nicht ins LAN/WLAN exponiert wird.
-- [ ] **Dependency-Audit (`pip-audit`) & Produktions-Flags:** Bekannte CVEs in Python-Paketen prüfen, `CHROMAFLOW_RELOAD=false` im Alltagsbetrieb dokumentieren und optional `/docs` / `/openapi.json` deaktivierbar machen.
-- [ ] **Externe Metadaten- & Plattform-Link-Prüfung (Phase 4.2):** Finale Prüfung externer Spotify-/YouTube-/SoundCloud-Plattform-Links (`https://`-Allowlist) und der Cover-Proxy-Konfiguration aus Etappe 4.1.
-- [ ] **Ganzheitlicher E2E-Abschluss-Check:** Backend + Manifest V3 + Messaging + WSL2-Netzwerk gemeinsam gegen diese Checkliste prüfen.
+- **Optionales Extension-ID-Pinning:** Konfigurierbare Beschränkung auf eine spezifische `chrome-extension://<id>` statt des allgemeinen Extension-Musters.
+- **Optionaler Shared-Secret-Header (`X-Chromaflow-Token`):** Authentifizierung für Mehrbenutzer-, Remote- oder nicht-browserbasierte Clients über HTTPS.
+- **Deployment- & Firewall-Hinweise:** Dokumentierte Verifikation für WSL2 (*Mirrored Networking*), Docker-Container und lokale Firewall-Regeln auf Port `8000`.
+- **Automatisierter Dependency-Audit (`pip-audit`) & Produktions-Flags:** Regelmäßige CVE-Prüfung im CI-/Release-Workflow sowie optional deaktivierbare `/docs`- und `/openapi.json`-Endpunkte bei `CHROMAFLOW_RELOAD=false`.
+- **Ganzheitliche Release-Verifikation:** Gemeinsamer E2E-Abschluss-Check über Backend, Manifest V3, Cover-Proxy, Plattform-Links und Netzwerk-Konfiguration vor `v1.0.0`.
