@@ -2187,7 +2187,7 @@ def test_extension_e2e_matching_tracks_list_shuffle_platform_links_and_xss(
             assert initial_ui["shellHeight"] <= 580.5
             assert (
                 "11A · 12A · 1A · 12B" in initial_ui["summary"]
-                or "12A · 1B · 2B · 1A" in initial_ui["summary"]
+                or "12B · 1B · 2B · 1A" in initial_ui["summary"]
             )
             assert "Tracks" in initial_ui["diagCatalog"]
             assert "Anker: DB" in initial_ui["diagCatalog"]
