@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Chromaflow",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "version_name": "1.0.0-rc.1",
   "description": "Real-time audio analysis (BPM & musical key) for browser tabs via a local FastAPI backend.",
   "permissions": [
     "tabCapture",

@@ -126,6 +126,12 @@ def test_manifest_v3_structure_and_minimal_permissions() -> None:
     assert manifest["manifest_version"] == 3
     assert manifest["name"] == "Chromaflow"
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
+    if "version_name" in manifest:
+        assert re.fullmatch(
+            r"\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?",
+            manifest["version_name"],
+        )
+        assert manifest["version_name"].startswith(manifest["version"])
 
     assert set(manifest["permissions"]) == {"tabCapture", "offscreen", "storage", "activeTab"}
     assert "tabs" not in manifest["permissions"]
@@ -544,3 +550,7 @@ def test_brand_logo_svg_and_readme_branding_hygiene() -> None:
 
     readme_text = readme_path.read_text(encoding="utf-8")
     assert "extension/icons/logo.svg" in readme_text
+
+    popup_js = POPUP_JS_PATH.read_text(encoding="utf-8")
+    assert "manifest.version_name || manifest.version" in popup_js
+    assert "chrome.storage.local.get" in popup_js

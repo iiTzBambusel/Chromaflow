@@ -327,6 +327,8 @@ class TestSecurityHeadersAndConcurrency:
             assert resp.status_code == expected_code
             assert resp.headers.get("x-content-type-options") == "nosniff"
             assert resp.headers.get("cache-control") == "no-store"
+            assert resp.headers.get("referrer-policy") == "no-referrer"
+            assert resp.headers.get("x-frame-options") == "DENY"
 
     def test_concurrent_analyses_succeed_under_semaphore(self):
         sr = 44100
@@ -360,3 +362,91 @@ class TestSecurityHeadersAndConcurrency:
             assert data["status"] == "ok"
             assert data["key"] == "A Minor"
             assert abs(data["bpm"] - 128.0) <= 1.5
+
+
+class TestExtensionPinningDocsToggleAndPathTraversal:
+    """Verifies extension ID pinning, docs toggle, and LFI/path traversal protections."""
+
+    def test_extension_id_pinning_fail_closed_and_restricts_origins(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        pinned_id = "afbcojemegfjjggipgkhnffknadbmmgf"
+        other_id = "abcdefghijklmnopabcdefghijklmnop"
+        pinned_origin = f"chrome-extension://{pinned_id}"
+        other_origin = f"chrome-extension://{other_id}"
+
+        monkeypatch.setenv("CHROMAFLOW_ALLOWED_EXTENSION_IDS", pinned_id)
+        pinned_app = main_module.create_app()
+        pinned_client = TestClient(pinned_app)
+
+        ok_resp = pinned_client.post(
+            "/api/analyze",
+            content=_valid_short_wav(),
+            headers={"Origin": pinned_origin, "Content-Type": "audio/wav"},
+        )
+        assert ok_resp.status_code == 200
+        assert ok_resp.headers.get("access-control-allow-origin") == pinned_origin
+
+        blocked_get = pinned_client.get("/health", headers={"Origin": other_origin})
+        assert blocked_get.status_code == 200
+        assert blocked_get.headers.get("access-control-allow-origin") is None
+
+        blocked_post = pinned_client.post(
+            "/api/analyze",
+            content=_valid_short_wav(),
+            headers={"Origin": other_origin, "Content-Type": "audio/wav"},
+        )
+        assert blocked_post.status_code == 403
+        assert blocked_post.json()["detail"] == "Origin not allowed."
+
+        for bad_ids in ("not-valid", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", f"{pinned_id},bad"):
+            monkeypatch.setenv("CHROMAFLOW_ALLOWED_EXTENSION_IDS", bad_ids)
+            with pytest.raises(ValueError, match="Invalid Chromium extension ID"):
+                main_module.create_app()
+
+    def test_docs_disabled_when_reload_false_unless_explicitly_enabled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.delenv("CHROMAFLOW_ENABLE_DOCS", raising=False)
+        monkeypatch.setenv("CHROMAFLOW_RELOAD", "false")
+        prod_client = TestClient(main_module.create_app())
+
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            resp = prod_client.get(path)
+            assert resp.status_code == 404
+
+        monkeypatch.setenv("CHROMAFLOW_ENABLE_DOCS", "true")
+        explicit_client = TestClient(main_module.create_app())
+        assert explicit_client.get("/openapi.json").status_code == 200
+
+    @pytest.mark.parametrize(
+        "traversal_path",
+        [
+            "/api/cover/../../etc/passwd",
+            "/api/cover/..%2f..%2fetc%2fpasswd",
+            "/api/cover/%2e%2e%2fREADME.md",
+            "/api/cover/..%5c..%5cwindows%5cwin.ini",
+        ],
+    )
+    def test_cover_endpoint_rejects_path_traversal_and_lfi(self, traversal_path: str):
+        resp = client.get(traversal_path)
+        assert resp.status_code in (400, 404)
+        body_lower = resp.text.lower()
+        assert "root:" not in body_lower
+        assert "chromaflow" not in body_lower or resp.status_code in (400, 404)
+
+    @pytest.mark.parametrize("bad_session", ["../../etc/passwd", "../README.md", "a/b/c"])
+    def test_session_endpoints_reject_path_traversal(self, bad_session: str):
+        post_resp = client.post(
+            "/api/analyze",
+            params={"session_id": bad_session},
+            content=_valid_short_wav(),
+            headers={"Origin": VALID_EXT_ORIGIN, "Content-Type": "audio/wav"},
+        )
+        assert post_resp.status_code == 400
+
+        del_resp = client.delete(
+            f"/api/sessions/{bad_session}",
+            headers={"Origin": VALID_EXT_ORIGIN},
+        )
+        assert del_resp.status_code in (400, 404)

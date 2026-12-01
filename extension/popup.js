@@ -1610,7 +1610,7 @@ async function runLiveCheck() {
 
 async function init() {
   const manifest = chrome.runtime.getManifest();
-  extVersionEl.textContent = `v${manifest.version}`;
+  extVersionEl.textContent = `v${manifest.version_name || manifest.version}`;
   endpointValueEl.textContent = HEALTH_ENDPOINT;
 
   buildVuMeterSegments();
@@ -1672,19 +1672,54 @@ async function init() {
     }
   });
 
-  const [
-    tabInfoRes,
-    captureRes,
-    analysisRes,
-    trackRes,
-    cachedHealthRes,
-  ] = await Promise.allSettled([
+  // Instant First Paint: hydrate directly from chrome.storage.local (< 2 ms)
+  // without blocking UI rendering on Service Worker wakeups or health timeouts.
+  let cachedStored = {};
+  try {
+    cachedStored = await chrome.storage.local.get([
+      STORAGE_KEYS.BACKEND_HEALTH,
+      STORAGE_KEYS.CAPTURE_STATE,
+      STORAGE_KEYS.ANALYSIS_STATE,
+      STORAGE_KEYS.TRACK_STATE,
+    ]);
+  } catch {
+    cachedStored = {};
+  }
+
+  const cachedCapture = cachedStored?.[STORAGE_KEYS.CAPTURE_STATE];
+  currentCaptureSnapshot =
+    cachedCapture && typeof cachedCapture.state === "string"
+      ? cachedCapture
+      : { state: CAPTURE_STATES.IDLE };
+
+  const cachedAnalysis = cachedStored?.[STORAGE_KEYS.ANALYSIS_STATE];
+  currentAnalysisSnapshot =
+    cachedAnalysis && typeof cachedAnalysis.state === "string"
+      ? cachedAnalysis
+      : { state: ANALYSIS_STATES.IDLE };
+
+  const cachedTrack = cachedStored?.[STORAGE_KEYS.TRACK_STATE];
+  currentTrackSnapshot =
+    cachedTrack && typeof cachedTrack.state === "string"
+      ? cachedTrack
+      : { state: TRACK_STATES.IDLE };
+
+  renderStudioUi();
+
+  const cachedHealth = cachedStored?.[STORAGE_KEYS.BACKEND_HEALTH];
+  if (cachedHealth && typeof cachedHealth.state === "string") {
+    renderSnapshot(cachedHealth);
+  }
+
+  // Run Service Worker reconciliation, tab info lookup, and live health check
+  // concurrently after the initial paint.
+  const healthPromise = runLiveCheck();
+  const [tabInfoRes, captureRes] = await Promise.allSettled([
     readActiveTabInfo(),
     chrome.runtime.sendMessage({ type: MSG_TYPES.GET_CAPTURE_STATE }),
-    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_ANALYSIS_STATE }),
-    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_TRACK_STATE }),
-    chrome.runtime.sendMessage({ type: MSG_TYPES.GET_HEALTH }),
   ]);
+
+  let needsRerender = false;
 
   if (tabInfoRes.status === "fulfilled" && tabInfoRes.value) {
     if (typeof tabInfoRes.value.tabId === "number") {
@@ -1692,6 +1727,7 @@ async function init() {
     }
     if (tabInfoRes.value.tabTitle) {
       activeTabTitle = tabInfoRes.value.tabTitle;
+      needsRerender = true;
     }
   }
 
@@ -1700,9 +1736,17 @@ async function init() {
     captureRes.value &&
     typeof captureRes.value.state === "string"
   ) {
+    if (
+      captureRes.value.state !== currentCaptureSnapshot?.state ||
+      captureRes.value.tabTitle !== currentCaptureSnapshot?.tabTitle
+    ) {
+      needsRerender = true;
+    }
     currentCaptureSnapshot = captureRes.value;
-  } else {
-    currentCaptureSnapshot = { state: CAPTURE_STATES.IDLE };
+    if (captureRes.value.state === CAPTURE_STATES.IDLE) {
+      currentAnalysisSnapshot = { state: ANALYSIS_STATES.IDLE };
+      currentTrackSnapshot = { state: TRACK_STATES.IDLE };
+    }
   }
 
   if (
@@ -1717,6 +1761,7 @@ async function init() {
       ...currentCaptureSnapshot,
       tabTitle: activeTabTitle,
     };
+    needsRerender = true;
     void chrome.runtime.sendMessage({
       type: MSG_TYPES.UPDATE_TAB_TITLE,
       tabId: activeTabId,
@@ -1724,37 +1769,11 @@ async function init() {
     });
   }
 
-  if (
-    analysisRes.status === "fulfilled" &&
-    analysisRes.value &&
-    typeof analysisRes.value.state === "string"
-  ) {
-    currentAnalysisSnapshot = analysisRes.value;
-  } else {
-    currentAnalysisSnapshot = { state: ANALYSIS_STATES.IDLE };
+  if (needsRerender) {
+    renderStudioUi();
   }
 
-  if (
-    trackRes.status === "fulfilled" &&
-    trackRes.value &&
-    typeof trackRes.value.state === "string"
-  ) {
-    currentTrackSnapshot = trackRes.value;
-  } else {
-    currentTrackSnapshot = { state: TRACK_STATES.IDLE };
-  }
-
-  renderStudioUi();
-
-  if (
-    cachedHealthRes.status === "fulfilled" &&
-    cachedHealthRes.value &&
-    typeof cachedHealthRes.value.state === "string"
-  ) {
-    renderSnapshot(cachedHealthRes.value);
-  }
-
-  await runLiveCheck();
+  await healthPromise;
 }
 
 void init();

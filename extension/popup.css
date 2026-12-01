@@ -126,6 +126,7 @@ body {
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .header-controls {
