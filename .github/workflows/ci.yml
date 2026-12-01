@@ -32,8 +32,22 @@ jobs:
       - name: Install development dependencies
         run: python3 -m pip install -r requirements-dev.txt
 
+      - name: Determine installed Playwright version
+        id: playwright-ver
+        run: |
+          VERSION="$(python3 -c 'import importlib.metadata; print(importlib.metadata.version("playwright"))')"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-ver.outputs.version }}
+
       - name: Install Playwright Chromium
-        run: python3 -m playwright install --with-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: python3 -m playwright install chromium
 
       - name: Verify SemVer synchronization
         run: python3 scripts/check_version_sync.py
