@@ -20,6 +20,7 @@ Real-time audio analysis browser extension (BPM, musical key, Camelot code, trac
 ## Dokumentation, Roadmap & Konzepte
 
 - [Projekt- und Phasenplan](docs/PROJECT_PLAN.md)
+- [Changelog](CHANGELOG.md)
 - [Ideen-Backlog & Someday / Maybe](docs/BACKLOG.md)
 - [Security Policy](SECURITY.md) & [Sicherheitsarchitektur & Hardening-Übersicht](docs/SECURITY.md)
 - [Popup Styleguide & Layout-Spezifikation](docs/STYLEGUIDE.md)
@@ -40,6 +41,7 @@ Zu jedem Entwicklungsschritt und architektonischen Konzept existieren begleitend
 - [Konzept 10: Live-Audio-Optimierung (Overlap-Discard-Resampling, HPSS, `chroma_cqt` & Session-Smoothing)](docs/concepts/10_live_audio_hpss_cqt_smoothing_and_resampling.md) – Nahtloses `gcd`-Overlap-Discard-Resampling (`96 -> 22.05 kHz`), harmonisch-perkussive Trennung (HPSS) + `chroma_cqt`, Confidence-Kalibrierung und zustandsbehafteter `StreamSmoother` mit Oktav-Lock & Hysterese.
 - [Konzept 11: Akustisches Fingerprinting, Upgrade-State-Machine & SSRF-freier Cover-Proxy](docs/concepts/11_audio_fingerprinting_metadata_and_cover_proxy.md) – Constellation Maps (`shazamio`), 3-Versuche-Upgrade-State-Machine mit iTunes-Fallback/Enrichment, False-Positive-Schutz und SSRF-gehärteter `/api/cover/{cover_id}`-Proxy.
 - [Konzept 12: Harmonic Matching Engine, Indizierte SQLite-Datenbank & Sichere Plattform-Links](docs/concepts/12_harmonic_matching_engine_and_platform_links.md) – 2-Stufen-Katalog (`data/tracks.db` mit ~77k Tracks + Seed-Fallback), Camelot-/BPM-/Genre-Scoring, Artist-Diversität, Efraimidis–Spirakis Shuffle & Defense-in-Depth `https://`-Plattform-Links.
+- [Konzept 13: Security-Hardening, SemVer-Sync, `pip-audit` & CI/CD-Release-Pipeline](docs/concepts/13_security_hardening_ci_cd_and_release.md) – `create_app()`-Factory, Fail-Closed Extension-ID-Pinning, `CHROMAFLOW_ENABLE_DOCS`, `pip-audit`, SemVer/MV3-`version_name` & Least-Privilege GitHub Actions.
 
 ---
 
@@ -95,9 +97,9 @@ python3 backend/main.py
 
 Das Backend ist anschließend unter `http://localhost:8000` sowohl lokal als auch aus einem Windows-Browser (bei WSL2-Backend) erreichbar.
 
-> **Sicherheitshinweise:** Das Backend akzeptiert standardmäßig nur Anfragen von `localhost:8000` und `chrome-extension://`-Origins (ohne Credentials), blockiert fremde schreibende Cross-Origin-Requests (`HTTP 403`) und begrenzt Uploads auf **10 MiB** (`HTTP 413`) sowie Audio-Clips auf **30 s**. Details in [SECURITY.md](SECURITY.md) und [docs/SECURITY.md](docs/SECURITY.md).
+> **Sicherheitshinweise & Hardening-Optionen:** Das Backend akzeptiert standardmäßig nur Anfragen von `localhost:8000` und `chrome-extension://`-Origins (ohne Credentials), blockiert fremde schreibende Cross-Origin-Requests (`HTTP 403`) und begrenzt Uploads auf **10 MiB** (`HTTP 413`) sowie Audio-Clips auf **30 s**. Optional lässt sich der Zugriff per `CHROMAFLOW_ALLOWED_EXTENSION_IDS=<id>` auf deine eigene Extension-ID pinnen, und `CHROMAFLOW_RELOAD=false` (bzw. `CHROMAFLOW_ENABLE_DOCS=false`) deaktiviert `/docs` & `/openapi.json`. Details (inkl. WSL2-Firewall-Check) in [SECURITY.md](SECURITY.md) und [docs/SECURITY.md](docs/SECURITY.md).
 
-### 5. Tests ausführen
+### 5. Tests & Security-Checks ausführen
 
 ```bash
 # Vollständige Suite (Backend + Extension Manifest + Chromium E2E via Playwright):
@@ -106,6 +108,10 @@ pytest -v
 # Gezielt nur Backend- oder nur Extension-Tests:
 pytest -v tests/backend
 pytest -v tests/extension
+
+# SemVer-Synchronisation & Dependency-CVE-Audit:
+python3 scripts/check_version_sync.py
+pip-audit -r requirements-dev.txt
 ```
 
 ### 6. Endpunkte
@@ -128,7 +134,7 @@ Die Manifest-V3-Erweiterung liegt ohne Build-Schritt unter [`extension/`](extens
 1. Öffne die Erweiterungsseite deines Browsers (`chrome://extensions`, `brave://extensions` oder `edge://extensions`).
 2. Aktiviere oben rechts den **Entwicklermodus**.
 3. Klicke auf **Entpackte Erweiterung laden** und wähle den Ordner `extension/` aus diesem Repository aus.
-   *(Hinweis für Windows-Browser mit WSL2-Backend: Den Ordner über den WSL-UNC-Pfad auswählen und `<user>`/`<pfad-zu>` entsprechend anpassen:)*
+   *(Hinweis für Windows-Browser mit WSL2-Backend: Den Ordner über den WSL-UNC-Pfad auswählen und `<user>`/`<pfad-zu>` entsprechend anpassen. **Performance-Tipp:** Da Brave bei `\\wsl.localhost\...` über die 9P-Bridge beim ersten Öffnen spürbar langsamer lädt, kopiere `extension/` für den schnellen Alltag (`< 50 ms` Popup-Start) bei Bedarf einfach in einen normalen Windows-Ordner, z. B. `C:\Tools\Chromaflow\extension`:)*
    ```text
    \\wsl.localhost\Ubuntu\home\<user>\<pfad-zu>\Chromaflow\extension
    ```

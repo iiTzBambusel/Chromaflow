@@ -45,10 +45,34 @@ Dieses Dokument bündelt die umgesetzten Sicherheitsmaßnahmen für das lokale F
 
 ---
 
-## Geplante Hardening-Erweiterungen (v1.0 & Remote-Betrieb)
+## Stufe 3: v1.0 Produktions-Hardening & Audit-Gate (Etappe 5.1 – abgeschlossen)
 
-- **Optionales Extension-ID-Pinning:** Konfigurierbare Beschränkung auf eine spezifische `chrome-extension://<id>` statt des allgemeinen Extension-Musters.
-- **Optionaler Shared-Secret-Header (`X-Chromaflow-Token`):** Authentifizierung für Mehrbenutzer-, Remote- oder nicht-browserbasierte Clients über HTTPS.
-- **Deployment- & Firewall-Hinweise:** Dokumentierte Verifikation für WSL2 (*Mirrored Networking*), Docker-Container und lokale Firewall-Regeln auf Port `8000`.
-- **Automatisierter Dependency-Audit (`pip-audit`) & Produktions-Flags:** Regelmäßige CVE-Prüfung im CI-/Release-Workflow sowie optional deaktivierbare `/docs`- und `/openapi.json`-Endpunkte bei `CHROMAFLOW_RELOAD=false`.
-- **Ganzheitliche Release-Verifikation:** Gemeinsamer E2E-Abschluss-Check über Backend, Manifest V3, Cover-Proxy, Plattform-Links und Netzwerk-Konfiguration vor `v1.0.0`.
+- [x] **Fail-Closed Extension-ID-Pinning (`CHROMAFLOW_ALLOWED_EXTENSION_IDS`):** Optionale kommagetrennte Liste aus 32-Zeichen-Extension-IDs (`^[a-p]{32}$`) in [main.py](../backend/main.py); ungültige Einträge schlagen beim Start mit `ValueError` fehl (*Fail-Closed*), gepinnte IDs schließen alle anderen `chrome-extension://`-Origins per `403` und CORS aus ([test_security.py](../tests/backend/test_security.py)).
+- [x] **Deaktivierbare API-Docs im Produktionsmodus (`CHROMAFLOW_ENABLE_DOCS`):** Bei `CHROMAFLOW_RELOAD=false` (oder explizit `CHROMAFLOW_ENABLE_DOCS=false`) werden `/docs`, `/redoc` und `/openapi.json` mit `HTTP 404` abgeschaltet ([main.py](../backend/main.py)).
+- [x] **Erweiterte HTTP-Security-Header & Least-Privilege CORS:** Zusätzliche Header `Referrer-Policy: no-referrer` und `X-Frame-Options: DENY` auf allen Antworten sowie verschlankte `allow_headers=["Content-Type"]` ([main.py](../backend/main.py)).
+- [x] **Automatisierter Dependency-Audit (`pip-audit`) & Least-Privilege CI/CD:** `pip-audit` lokal in [requirements-dev.txt](../requirements-dev.txt) / [doctor.py](../scripts/doctor.py) sowie als fester CI-/Release-Job in [ci.yml](../.github/workflows/ci.yml) und [release.yml](../.github/workflows/release.yml) (`permissions: contents: read` bzw. `write` erst im Publish-Step).
+- [x] **Ganzheitliches OWASP-/CWE-Audit (Etappe 5.1):** Geprüfte Absicherung gegen Path Traversal / LFI (`cover_id`, `session_id`, Read-Only-SQLite), SSRF (`cover_proxy.py`), SQLi, XSS/CSP, CSRF/Clickjacking und DoS/ReDoS.
+
+---
+
+## WSL2 (*Mirrored Networking*) & Windows-Firewall-Checkliste (Port `8000`)
+
+Da das Backend in WSL2 an `0.0.0.0:8000` bindet (damit Windows-Brave `http://localhost:8000` erreicht), sollte bei aktivem **WSL2 Mirrored Networking** oder gemeinsamen Netzwerken sichergestellt sein, dass Port `8000` nicht unnötig ins lokale LAN exponiert wird:
+
+1. **In WSL2 prüfen, ob Port `8000` nur bei laufendem Backend offen ist:**
+   ```bash
+   ss -tlnp | grep :8000
+   ```
+2. **In Windows PowerShell aktive Verbindungen & Firewall-Regeln für Port `8000` prüfen:**
+   ```powershell
+   Get-NetTCPConnection -LocalPort 8000 -ErrorAction SilentlyContinue | Format-Table LocalAddress,LocalPort,State,OwningProcess
+   Get-NetFirewallPortFilter | Where-Object { $_.LocalPort -eq 8000 } | Get-NetFirewallRule | Format-Table DisplayName,Direction,Action,Profile,Enabled
+   ```
+3. **Empfehlung:** Eingehenden LAN-Traffic auf TCP-Port `8000` im `Public`- und `Private`-Profil der Windows Defender Firewall blockieren (Browser → `localhost:8000` auf demselben Rechner bleibt davon unberührt).
+
+---
+
+## Geplante Hardening-Erweiterungen (Post-v1.0 / Remote-Betrieb in `IDEA-03`)
+
+- **Shared-Secret-Header (`X-Chromaflow-Token` via `CHROMAFLOW_API_KEY`):** Authentifizierung für selbst gehostete Docker-Backends über HTTPS / Cloudflare Tunnel inklusive Extension-Options-UI ([BACKLOG.md](BACKLOG.md)).
+- **Container-Hardening:** Non-Root-User, `CHROMAFLOW_RELOAD=false`, `HEALTHCHECK` und konfigurierbare Mehrbenutzer-Limits im Docker-Setup (`IDEA-03`).

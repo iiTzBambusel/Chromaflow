@@ -148,11 +148,11 @@ Die Erweiterung greift den Tab-Sound ab und sendet gepufferte Audio-Snippets an 
 
 ### Phase 5: Finales Security-Hardening, Dokumentation & Release
 
-- [ ] **Etappe 5.1: Finale Dokumentation, Security-Hardening & Release-Check** *(ca. 35 Min.)*
-  - Vollständige `README.md`, `CHANGELOG.md` (*Keep a Changelog*) sowie Installationsanleitung für Brave/Chromium und WSL2.
-  - Finales Security-Hardening & Audit-Gate ([SECURITY.md](SECURITY.md): Extension-ID-Pinning, optionales `X-Chromaflow-Token`, `pip-audit`, Firewall-Check sowie Prüfung externer Cover-/Plattform-Links aus Phase 4).
-  - Profi-CI/CD & Release-Pipeline (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/release.yml` für SemVer-Versions-Sync-Check, `chromaflow-extension-chromium-vX.Y.Z.zip` inkl. `README_INSTALL.md`, `SHA256SUMS.txt` & kategorisierte Release Notes).
-  - Finaler Testlauf aller Testsuiten & erster Pre-Release (`v1.0.0-rc.1`) vor stabilem `v1.0.0`.
+- [x] **Etappe 5.1: Finale Dokumentation, Security-Hardening & Release-Check** *(ca. 35 Min.)*
+  - Vollständige [README.md](../README.md), [CHANGELOG.md](../CHANGELOG.md) (*Keep a Changelog*), [SECURITY.md](../SECURITY.md) & Konzept-Dokument [13_security_hardening_ci_cd_and_release.md](concepts/13_security_hardening_ci_cd_and_release.md).
+  - Produktions-Hardening in [main.py](../backend/main.py) (`create_app()`-Factory, Fail-Closed `CHROMAFLOW_ALLOWED_EXTENSION_IDS`-Pinning, `CHROMAFLOW_ENABLE_DOCS` / `CHROMAFLOW_RELOAD=false`, `Referrer-Policy` / `X-Frame-Options`), `pip-audit` in [requirements-dev.txt](../requirements-dev.txt) & [doctor.py](../scripts/doctor.py), WSL2-Firewall-Checkliste in [docs/SECURITY.md](SECURITY.md) sowie Instant-First-Paint-Popup-Hydration in [popup.js](../extension/popup.js).
+  - Profi-CI/CD & Release-Pipeline ([ci.yml](../.github/workflows/ci.yml), [release.yml](../.github/workflows/release.yml), [.github/release.yml](../.github/release.yml)) samt AST-basiertem SemVer-Sync-Check ([check_version_sync.py](../scripts/check_version_sync.py), [test_version_sync.py](../tests/test_version_sync.py)) und Vorbereitung auf Pre-Release `v1.0.0-rc.1` (`manifest.json` `version: "1.0.0"`, `version_name: "1.0.0-rc.1"`).
+  - Umfassendes OWASP-/CWE-Security-Audit & finaler Testlauf aller Testsuiten (`test_security.py`, `test_manifest.py`, `test_e2e.py`, `smoke_test_server.py`, `doctor.py`).
 
 ---
 
@@ -162,8 +162,8 @@ Alle Zielgruppen werden nach gängigen Open-Source-/Produktions-Standards aus **
 
 | Zielgruppe | Release-Asset / Kanal | Inhalt & Installations-README |
 | :--- | :--- | :--- |
-| **Browser-Nutzer (Endanwender)** | `chromaflow-extension-chromium-vX.Y.Z.zip` | Ordner `extension/` + kompakte `README_INSTALL.md` (3-Schritte-Anleitung für Brave/Chrome/Edge *„Entpackte Erweiterung laden“* & Einrichtung von Backend-URL/API-Key; bei Chrome-Web-Store-Upload wird nur der reine `extension/`-Ordner gepackt) |
-| **Entwickler & Self-Hoster** | `Source code (zip/tar.gz)` *(automatisch durch GitHub)* | Vollständiges Repository inkl. Haupt-`README.md`, `CHANGELOG.md`, `backend/`, `extension/`, Tests, Konzept-Docs & `doctor.py` |
+| **Entwickler & lokale Nutzer (`v1.0`)** | `Source code (zip/tar.gz)` *(automatisch durch GitHub)* | Vollständiges Repository inkl. Haupt-`README.md`, `CHANGELOG.md`, `backend/`, `extension/`, Tests, Konzept-Docs & `doctor.py` (Backend + Extension gemeinsam lokal betreiben) |
+| **Browser-Nutzer (Remote ab `IDEA-03`)** | `chromaflow-extension-chromium-vX.Y.Z.zip` *(ab `IDEA-03`)* | Reiner Ordner `extension/` + kompakte `README_INSTALL.md` für die Verbindung zu einem Remote-/Homeserver-Backend |
 | **Homeserver (`IDEA-03`)** | Container-Image auf `ghcr.io/<user>/chromaflow-backend` (`:X.Y.Z`, `:X.Y`, `:latest`) + `chromaflow-docker-vX.Y.Z.zip` | `docker-compose.yml`, `.env.example` + eigene `README_DOCKER.md` (Setup für Docker, `CHROMAFLOW_API_KEY` & Cloudflare Tunnel) |
 | **Desktop-App (`IDEA-04`)** | `chromaflow-desktop-windows-x64-vX.Y.Z.msi` & `chromaflow-desktop-linux-x64-vX.Y.Z.AppImage` | Native Windows- & Linux-Installer inkl. kurzer `README_DESKTOP.md` / Release-Installationshinweise |
 

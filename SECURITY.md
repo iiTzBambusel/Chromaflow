@@ -4,7 +4,8 @@
 
 | Version | Status |
 | :--- | :--- |
-| `0.1.x` | ✅ Unterstützt |
+| `1.0.x` *(inkl. `1.0.0-rc.1`)* | ✅ Unterstützt |
+| `< 1.0` | ❌ Nicht mehr unterstützt |
 
 ## Sicherheitslücken melden
 
