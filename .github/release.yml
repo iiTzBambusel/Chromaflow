@@ -1,0 +1,24 @@
+changelog:
+  categories:
+    - title: "Features"
+      labels:
+        - enhancement
+        - feature
+    - title: "Security & Hardening"
+      labels:
+        - security
+    - title: "Bugfixes"
+      labels:
+        - bug
+        - fix
+    - title: "Documentation"
+      labels:
+        - documentation
+        - docs
+    - title: "Maintenance"
+      labels:
+        - chore
+        - dependencies
+    - title: "Other Changes"
+      labels:
+        - "*"

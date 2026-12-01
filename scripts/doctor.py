@@ -36,6 +36,7 @@ REQUIRED_PACKAGES = [
     "scipy",
     "playwright",
     "shazamio",
+    "pip-audit",
 ]
 OPTIONAL_FUTURE_PACKAGES: list[str] = []
 

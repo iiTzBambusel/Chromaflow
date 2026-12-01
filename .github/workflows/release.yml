@@ -1,0 +1,68 @@
+name: Release Pipeline
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gate:
+    name: Release Quality Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install development dependencies
+        run: python3 -m pip install -r requirements-dev.txt
+
+      - name: Install Playwright Chromium
+        run: python3 -m playwright install --with-deps chromium
+
+      - name: Verify tag matches SemVer across repo
+        run: python3 scripts/check_version_sync.py --tag "${GITHUB_REF_NAME}"
+
+      - name: Run full test suite
+        run: pytest -v
+
+      - name: Run live server smoke test
+        run: python3 scripts/smoke_test_server.py
+
+      - name: Audit Python dependencies for known CVEs
+        run: pip-audit -r requirements-dev.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: quality-gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "$TAG_NAME" =~ -(rc|beta|alpha) ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG_NAME" \
+            --title "Chromaflow $TAG_NAME" \
+            --generate-notes \
+            $PRERELEASE_FLAG
