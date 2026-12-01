@@ -478,8 +478,18 @@ class TrackMatchingEngine:
             remaining = limit - len(chosen)
             chosen.extend(_weighted_sample_without_replacement(fallback_pool[:60], remaining))
 
+        chosen = chosen[:limit]
         chosen.sort(key=lambda m: (-m.score, -m.track.popularity, m.track.track_id))
-        return chosen[:limit]
+
+        # When no unseen candidates remain (e.g. offline seed catalog with <= limit matches),
+        # keep a deterministic shuffled order instead of collapsing back to the initial sort.
+        if variation_seed > 0 and len(chosen) >= 2 and not quality_fresh:
+            sorted_ids = [m.track.track_id for m in chosen]
+            rng.shuffle(chosen)
+            if [m.track.track_id for m in chosen] == sorted_ids:
+                chosen = chosen[1:] + chosen[:1]
+
+        return chosen
 
     def find_matches(
         self,

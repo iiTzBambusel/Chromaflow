@@ -424,3 +424,45 @@ class TestCatalogTrackAnchor:
         assert fallback.anchor_track_id is None
         assert fallback.query_bpm == pytest.approx(128.0)
         assert fallback.query_key == "A Minor"
+
+    def test_seed_catalog_shuffle_changes_order_when_pool_equals_limit(self) -> None:
+        repo = TrackCatalogRepository(db_path=None, seed_path=SEED_CATALOG_PATH)
+        engine = TrackMatchingEngine(repo)
+
+        first = engine.find_matches(
+            bpm=138.0,
+            key="G Minor",
+            genre="Dance",
+            exclude_title="Levels",
+            exclude_artist="Avicii",
+            limit=8,
+            variation_seed=0,
+        )
+        ids0 = [m.track.track_id for m in first.matches]
+        assert len(ids0) == 8
+
+        shuffled = engine.find_matches(
+            bpm=138.0,
+            key="G Minor",
+            genre="Dance",
+            exclude_title="Levels",
+            exclude_artist="Avicii",
+            exclude_ids=ids0,
+            limit=8,
+            variation_seed=1,
+        )
+        ids1 = [m.track.track_id for m in shuffled.matches]
+        assert len(ids1) == 8
+        assert ids1 != ids0
+
+        shuffled_repeat = engine.find_matches(
+            bpm=138.0,
+            key="G Minor",
+            genre="Dance",
+            exclude_title="Levels",
+            exclude_artist="Avicii",
+            exclude_ids=ids0,
+            limit=8,
+            variation_seed=1,
+        )
+        assert [m.track.track_id for m in shuffled_repeat.matches] == ids1
