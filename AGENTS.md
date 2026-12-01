@@ -35,6 +35,7 @@ Die folgenden Vorgaben beschreiben die Referenz-Entwicklungsumgebung des Maintai
   - Primärer Test-Browser im Alltag ist **Brave** (`brave://extensions`).
   - Keine browser-exklusiven Sonderwege nutzen; Brave Shields bei Netzwerk-Requests im Blick behalten.
   - **Browser-Support-Policy (`modern-web-guidance`):** Zielplattform ist modernes Chromium (Chrome/Brave/Edge ≥ 121, Manifest V3). Keine externen CDN-Polyfills (MV3-CSP); nicht-Chromium-Fallbacks nur ohne Zusatz-Abhängigkeiten und nur wenn leichtgewichtig (`<= 15` Zeilen CSS/JS).
+  - **MV3-Versionierung (Pre-Releases):** `extension/manifest.json` erlaubt unter `"version"` nur rein numerische Segmente (z. B. `"1.0.0"`). Pre-Release-Suffixe (`"1.0.0-rc.1"`) stehen im offiziellen MV3-Feld `"version_name"` und bleiben via `python3 scripts/check_version_sync.py` synchron zu `backend/main.py` und `CHANGELOG.md`.
   - **Least-Privilege bei Extension-Permissions:** Keine zusätzlichen Permissions wie `"tabs"` oder `"activeTab"` nur zur URL-Filterung hinzufügen – die Zugriffskontrolle bleibt bei der Chromium-Engine (`tabCapture`). *(Testplan-Hinweis: Brave erlaubt Audio-`tabCapture` nach explizitem Toolbar-Klick auch auf `brave://`-Seiten; echte Ablehnung lässt sich ohne Toolbar-Invocation testen, z. B. direkt auf `chrome-extension://<id>/popup.html`.)*
   - **Audio-Hardware-Realität:** Das Windows-Audio-Interface läuft mit bis zu `96 kHz` (`AudioContext.sampleRate`). Browser-Sampling, Puffergrößen und optionales Resampling müssen stets dynamisch gegen die tatsächliche `AudioContext.sampleRate` arbeiten (nicht hardcoded `44.1`/`48 kHz`).
 
@@ -75,5 +76,8 @@ Jede Änderung durchläuft vor dem Abschluss ausnahmslos diesen sequenziellen Zy
     - Vollständiger Setup- & Test-Check: `python3 scripts/doctor.py`
     - Tests: `pytest -v` (oder gezielt `pytest -v tests/backend` bzw. `pytest -v tests/extension`)
     - Live-Server-Check: `python3 scripts/smoke_test_server.py`
+    - SemVer-Versions-Sync: `python3 scripts/check_version_sync.py`
+    - Dependency-CVE-Audit (niemals bare `pip-audit` im globalen WSL2-Setup wegen OS-Paketen): `pip-audit -r requirements-dev.txt`
     - Git-Übersicht: `git status -sb`
+  - *Sandbox-Hinweis für Playwright-E2E:* Volle Chromium-E2E-Tests (`tests/extension/test_e2e.py` mit `--load-extension`) scheitern in der Standard-Sandbox an `chrome_crashpad_handler`; nach fehlgeschlagenem Sandbox-Erstversuch gezielt mit `BypassSandbox: true` ausführen.
   - Prüfe Bibliotheks- und API-Verhalten bevorzugt über die automatisierten Tests (`pytest`) oder das direkte Lesen von Dateien, statt mehrzeilige `python3 -c`-Snippets auszuführen.

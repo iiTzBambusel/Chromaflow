@@ -25,12 +25,13 @@ Dieses Runbook verhindert typische Schleifen beim Live-Testen der Extension zwis
 
 ## 2. Extension-Check (`list_extensions` statt `chrome://extensions/`)
 1. Rufe `list_extensions` auf, um die aktive Extension-ID zu lesen.
-2. **Niemals** auf `chrome://extensions/` oder `brave://extensions/` navigieren — der `chrome-devtools`-MCP blockiert `chrome:`-URLs.
-3. Für `chrome-extension://`-Navigation und Extension-Tools muss in `~/.gemini/config/mcp_config.json` unter `chrome-devtools.args` das Flag `"--categoryExtensions"` gesetzt sein.
+2. **Falls `list_extensions` „No unpacked extensions found“ meldet:** Nicht über `install_extension` (`Extensions.loadUnpacked`) mit WSL2-UNC-Pfaden (`\\wsl.localhost\...`) oder Linux-Pfaden versuchen (scheitert unter Windows-Brave mit `File path cannot be resolved`). Bitte den Nutzer stattdessen kurz, die Extension einmalig manuell über `brave://extensions` → *Entpackte Erweiterung laden* zu laden.
+3. **Niemals** auf `chrome://extensions/` oder `brave://extensions/` navigieren — der `chrome-devtools`-MCP blockiert `chrome:`-URLs.
+4. Für `chrome-extension://`-Navigation und Extension-Tools muss in `~/.gemini/config/mcp_config.json` unter `chrome-devtools.args` das Flag `"--categoryExtensions"` gesetzt sein.
 
 ## 3. Live-Verifikation von `popup.html`
-1. **Backend (falls benötigt):** Prüfe, ob Port `8000` frei ist. Wenn du temporär `uvicorn backend.main:app --host 0.0.0.0 --port 8000` startest, muss der Server für Windows-Brave erreichbar laufen und am Ende wieder gestoppt werden.
-2. **Extension neu laden:** Rufe `reload_extension` mit der ID aus `list_extensions` auf.
+1. **Backend (falls benötigt):** Prüfe, ob Port `8000` frei ist. Starte temporär `uvicorn backend.main:app --host 0.0.0.0 --port 8000` (bei Sandbox-Netzwerkisolation gegen Windows-Brave mit `BypassSandbox: true`, sonst zeigt Brave `OFFLINE`) und stoppe den Daemon am Ende wieder per `manage_task(kill)`.
+2. **Extension neu laden:** Rufe `reload_extension` mit Parameter `id` (nicht `extensionId`) auf. Da ein Reload offene Extension-Tabs schließt, `popup.html` danach immer frisch per `new_page` öffnen.
 3. **Popup öffnen:** Öffne `chrome-extension://<id>/popup.html` über `new_page`.
 4. **Beide Zustände per `take_screenshot` (ohne `filePath`!) + `read_file` kontrollieren:**
    - **Wichtig:** `filePath` bei `take_screenshot` **weglassen** – Pfade außerhalb des Workspace-Roots werden mit `Access denied` abgelehnt, und Pfade im Repo erzeugen untracked PNG-Dateien. Ohne `filePath` liefert der MCP-Server den offloaded Bildpfad direkt für `read_file`.
