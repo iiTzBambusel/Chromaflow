@@ -12,10 +12,25 @@
   <main class="popup-shell">
     <header class="header">
       <div class="brand">
-        <svg class="brand-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <rect x="2" y="10" width="4.5" height="10" rx="1" fill="#00f0ff" />
-          <rect x="9.75" y="4" width="4.5" height="16" rx="1" fill="#d946ef" />
-          <rect x="17.5" y="7" width="4.5" height="13" rx="1" fill="#facc15" />
+        <svg class="brand-icon" viewBox="0 0 128 128" width="20" height="20" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-chroma-grad" gradientUnits="userSpaceOnUse" x1="18" y1="64" x2="110" y2="64">
+              <stop offset="0%" stop-color="#00f0ff" />
+              <stop offset="22%" stop-color="#00f0ff" />
+              <stop offset="52%" stop-color="#d946ef" />
+              <stop offset="82%" stop-color="#facc15" />
+              <stop offset="100%" stop-color="#facc15" />
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="120" height="120" rx="26" fill="#090b10" stroke="#1e293b" stroke-width="6" />
+          <path
+            d="M 18 64 L 34 64 L 43 44 L 52 86 L 64 28 L 76 96 L 86 42 L 94 76 L 100 64 L 110 64"
+            fill="none"
+            stroke="url(#brand-chroma-grad)"
+            stroke-width="11"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
         </svg>
         <h1>CHROMAFLOW</h1>
         <span id="ext-version" class="version-pill mono tabular">v0.1.0</span>
@@ -89,13 +104,35 @@
       <div class="hero-main">
         <div id="hero-cover-slot" class="cover-slot" aria-hidden="true">
           <svg id="hero-cover-svg" class="cover-svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
-            <rect width="64" height="64" rx="3" fill="#171c29" />
-            <circle cx="32" cy="32" r="21" stroke="#1e293b" stroke-width="1.5" />
-            <circle cx="32" cy="32" r="14" stroke="#00f0ff" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4" />
-            <rect x="20" y="28" width="4" height="14" rx="1" fill="#00f0ff" />
-            <rect x="27" y="21" width="4" height="21" rx="1" fill="#d946ef" />
-            <rect x="34" y="25" width="4" height="17" rx="1" fill="#00f0ff" />
-            <rect x="41" y="30" width="4" height="12" rx="1" fill="#facc15" />
+            <defs>
+              <linearGradient id="cover-chroma-grad" gradientUnits="userSpaceOnUse" x1="8" y1="32" x2="56" y2="32">
+                <stop offset="0%" stop-color="#00f0ff" />
+                <stop offset="22%" stop-color="#00f0ff" />
+                <stop offset="52%" stop-color="#d946ef" />
+                <stop offset="82%" stop-color="#facc15" />
+                <stop offset="100%" stop-color="#facc15" />
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="3" fill="#090b10" />
+            <circle cx="32" cy="32" r="22" stroke="#1e293b" stroke-width="1.25" />
+            <circle cx="32" cy="32" r="15" stroke="#00f0ff" stroke-opacity="0.24" stroke-width="1.25" stroke-dasharray="5 4" />
+            <path
+              d="M 8 32 L 16 32 L 21 21 L 26 43 L 32 14 L 38 48 L 43 21 L 47 38 L 50 32 L 56 32"
+              fill="none"
+              stroke="url(#cover-chroma-grad)"
+              stroke-width="6.5"
+              stroke-opacity="0.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M 8 32 L 16 32 L 21 21 L 26 43 L 32 14 L 38 48 L 43 21 L 47 38 L 50 32 L 56 32"
+              fill="none"
+              stroke="url(#cover-chroma-grad)"
+              stroke-width="3.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
         </div>
 

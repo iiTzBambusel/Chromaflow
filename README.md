@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="extension/icons/logo.svg" alt="Chromaflow Logo" width="64" height="64" />
+</p>
+
 # Chromaflow
 
 Real-time audio analysis browser extension (BPM, musical key, Camelot code, track recognition & harmonic matching) for Chromium-based browsers, powered by a local Python FastAPI backend.

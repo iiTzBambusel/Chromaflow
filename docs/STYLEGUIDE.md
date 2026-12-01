@@ -114,13 +114,13 @@ Manifest V3 verbietet externe CDN-Stylesheets und Remote-Fonts. Alle Webfonts li
 ## 6. Komponenten-, Zustands- & Rollout-Matrix (Etappe 2.4 vs. Phase 4)
 
 ### A. Header & Einklappbarer Diagnose-Drawer
-- Zeigt dauerhaft Brand-Icon, `CHROMAFLOW`, Manifest-Version, kompakte Status-Pill (`● ONLINE · 4ms`, `● OFFLINE`, `● ERROR`) und Refresh-Button (`↻`).
+- Zeigt dauerhaft das Chroma-Welle-Brand-Icon ([logo.svg](../extension/icons/logo.svg), identisch mit den via [render_icons.py](../scripts/render_icons.py) exportierten `icon16/48/128.png`), `CHROMAFLOW`, Manifest-Version, kompakte Status-Pill (`● ONLINE · 4ms`, `● OFFLINE`, `● ERROR`) und Refresh-Button (`↻`).
 - **Klick auf Status-Pill** öffnet/schließt den Diagnose-Drawer (`Endpunkt`, `Service`, `Letzter Check`). Bei `OFFLINE` oder `ERROR` klappt der Drawer **automatisch** mit deutschem Hilfetext auf (`Starte in WSL2: python3 backend/main.py`).
 - **Badge-Priorität (Toolbar):** `LIVE` (während Capture läuft) überschreibt temporär das Health-Badge (`OK` / `OFF` / `ERR`).
 
 ### B. Track-Hero Card
 - **Ab Etappe 4.1 (Track-Erkennung + IDEA-01):**
-  - Cover-Slot zeigt dynamisch ein über den lokalen Backend-Proxy (`/api/cover/<id>`) geladenes Album-Cover (`64×64px`) mit automatischem Rückfall auf das geometrische Neon-Studio-SVG bei fehlendem Cover oder Ladefehler.
+  - Cover-Slot zeigt dynamisch ein über den lokalen Backend-Proxy (`/api/cover/<id>`) geladenes Album-Cover (`64×64px`) mit automatischem Rückfall auf das Chroma-Welle-Studio-SVG (`#hero-cover-svg`) bei fehlendem Cover oder Ladefehler.
   - Bei erkanntem Track: Songtitel + Re-Scan-Button (`#identify-btn`), Artist (bei vorläufigem Tab-Titel-Treffer mit transparentem Hinweis `Vorläufig (Suche X/3…)` bzw. `via Tab-Titel`), aktives Genre-Badge (`--cyber-yellow`) sowie Live-BPM (mit Beat-Puls), Key/Camelot-Code und Konfidenz-Balken.
   - Solange noch kein Track erkannt wurde: `LIVE AUDIO STREAM`, im Subtitel der unveränderte Original-Tab-Titel mit CSS-Ellipsis und vollem Hover-Tooltip (während aktiver Suche `Suche läuft… (X/3) · <Tab-Titel>`, Fallback `AKTIVER TAB`; im `IDLE`: `BEREIT FÜR ANALYSE`).
 - **Capture-Telemetriezeile (IDEA-01):** Bleibt ohne `TAB #<id>`-Duplikat schlank (`96.0 kHz · 2 Ch · PASSTHROUGH ON`).

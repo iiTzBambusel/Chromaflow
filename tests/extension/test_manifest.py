@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import struct
+import xml.etree.ElementTree as ET
 
 from fastapi.testclient import TestClient
 
@@ -503,3 +504,43 @@ def test_matching_engine_platform_links_and_endpoint_contracts() -> None:
         "youtube",
         "soundcloud",
     }
+
+
+def test_brand_logo_svg_and_readme_branding_hygiene() -> None:
+    """Verify master logo.svg MV3-CSP hygiene, unique popup SVG gradients, and README logo."""
+    logo_svg_path = EXTENSION_DIR / "icons" / "logo.svg"
+    render_script_path = REPO_ROOT / "scripts" / "render_icons.py"
+    readme_path = REPO_ROOT / "README.md"
+
+    assert logo_svg_path.is_file(), "Missing extension/icons/logo.svg."
+    assert render_script_path.is_file(), "Missing scripts/render_icons.py."
+
+    svg_text = logo_svg_path.read_text(encoding="utf-8")
+    root = ET.fromstring(svg_text)
+    assert root.tag.endswith("svg")
+    assert root.attrib.get("viewBox") == "0 0 128 128"
+
+    lower_svg = svg_text.lower()
+    assert "<script" not in lower_svg
+    assert "foreignobject" not in lower_svg
+    assert "javascript:" not in lower_svg
+    assert not re.search(r"\bon[a-z]+\s*=", lower_svg)
+    assert not re.search(
+        r"""(?:href|xlink:href)\s*=\s*["']https?://|url\(\s*["']?https?://""",
+        lower_svg,
+    )
+
+    for required_color in ("#090b10", "#00f0ff", "#d946ef", "#facc15"):
+        assert required_color in lower_svg, (
+            f"Expected styleguide color {required_color} in extension/icons/logo.svg."
+        )
+
+    popup_html = POPUP_HTML_PATH.read_text(encoding="utf-8")
+    gradient_ids = re.findall(r'<linearGradient\b[^>]*\bid=["\']([^"\']+)["\']', popup_html)
+    assert len(gradient_ids) >= 2, "Expected header and cover-fallback SVG gradients in popup.html."
+    assert len(gradient_ids) == len(set(gradient_ids)), (
+        f"Duplicate SVG linearGradient IDs in popup.html: {gradient_ids}"
+    )
+
+    readme_text = readme_path.read_text(encoding="utf-8")
+    assert "extension/icons/logo.svg" in readme_text

@@ -1,0 +1,20 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="chromaflow-wave-grad" gradientUnits="userSpaceOnUse" x1="18" y1="64" x2="110" y2="64">
+      <stop offset="0%" stop-color="#00f0ff" />
+      <stop offset="22%" stop-color="#00f0ff" />
+      <stop offset="52%" stop-color="#d946ef" />
+      <stop offset="82%" stop-color="#facc15" />
+      <stop offset="100%" stop-color="#facc15" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#090b10" stroke="#1e293b" stroke-width="6" />
+  <path
+    d="M 18 64 L 34 64 L 43 44 L 52 86 L 64 28 L 76 96 L 86 42 L 94 76 L 100 64 L 110 64"
+    fill="none"
+    stroke="url(#chromaflow-wave-grad)"
+    stroke-width="11"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
